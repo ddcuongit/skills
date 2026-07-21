@@ -226,3 +226,233 @@ for (ContentBlock block : response.content()) {
 
 ---
 
+## Bản dịch tiếng Việt
+
+# Tool Use — Java
+
+Để xem tổng quan khái niệm (định nghĩa tool, tool choice, mẹo sử dụng), xem [shared/tool-use-concepts.md](../../shared/tool-use-concepts.md).
+
+## Tool Use (Beta)
+
+Java SDK hỗ trợ beta tool use với các annotated class. Các tool class triển khai (implement) `Supplier<String>` để tự động thực thi thông qua `BetaToolRunner`.
+
+### Tool Runner (vòng lặp tự động)
+
+```java
+import com.anthropic.models.beta.messages.MessageCreateParams;
+import com.anthropic.models.beta.messages.BetaMessage;
+import com.anthropic.helpers.BetaToolRunner;
+import com.fasterxml.jackson.annotation.JsonClassDescription;
+import com.fasterxml.jackson.annotation.JsonPropertyDescription;
+import java.util.function.Supplier;
+
+@JsonClassDescription("Get the weather in a given location")
+static class GetWeather implements Supplier<String> {
+    @JsonPropertyDescription("The city and state, e.g. San Francisco, CA")
+    public String location;
+
+    @Override
+    public String get() {
+        return "The weather in " + location + " is sunny and 72°F";
+    }
+}
+
+BetaToolRunner toolRunner = client.beta().messages().toolRunner(
+    MessageCreateParams.builder()
+        .model("claude-opus-4-8")
+        .maxTokens(16000L)
+        .putAdditionalHeader("anthropic-beta", "structured-outputs-2025-11-13")
+        .addTool(GetWeather.class)
+        .addUserMessage("What's the weather in San Francisco?")
+        .build());
+
+for (BetaMessage message : toolRunner) {
+    System.out.println(message);
+}
+```
+
+### Memory Tool
+
+Java SDK cung cấp `BetaMemoryToolHandler` để triển khai backend cho memory tool. Bạn cung cấp một handler quản lý việc lưu trữ file, và `BetaToolRunner` sẽ tự động xử lý các lời gọi memory tool.
+
+```java
+import com.anthropic.helpers.BetaMemoryToolHandler;
+import com.anthropic.helpers.BetaToolRunner;
+import com.anthropic.models.beta.messages.BetaMemoryTool20250818;
+import com.anthropic.models.beta.messages.BetaMessage;
+import com.anthropic.models.beta.messages.MessageCreateParams;
+import com.anthropic.models.beta.messages.ToolRunnerCreateParams;
+
+// Implement BetaMemoryToolHandler with your storage backend (e.g., filesystem)
+BetaMemoryToolHandler memoryHandler = new FileSystemMemoryToolHandler(sandboxRoot);
+
+MessageCreateParams createParams = MessageCreateParams.builder()
+    .model("claude-opus-4-8")
+    .maxTokens(4096L)
+    .addTool(BetaMemoryTool20250818.builder().build())
+    .addUserMessage("Remember that my favorite color is blue")
+    .build();
+
+BetaToolRunner toolRunner = client.beta().messages().toolRunner(
+    ToolRunnerCreateParams.builder()
+        .betaMemoryToolHandler(memoryHandler)
+        .initialMessageParams(createParams)
+        .build());
+
+for (BetaMessage message : toolRunner) {
+    System.out.println(message);
+}
+```
+
+Xem [khái niệm memory tool trong shared](../../shared/tool-use-concepts.md) để biết thêm chi tiết về memory tool.
+
+### Khai báo Tool không phải Beta (JSON schema thủ công)
+
+`Tool.InputSchema.Properties` là một wrapper `Map<String, JsonValue>` tự do (freeform) — hãy build schema thuộc tính (property) qua `putAdditionalProperty`. `type: "object"` là giá trị mặc định. Builder có overload trực tiếp `.addTool(Tool)` tự động bọc vào `ToolUnion`.
+
+```java
+import com.anthropic.core.JsonValue;
+import com.anthropic.models.messages.Tool;
+
+Tool tool = Tool.builder()
+    .name("get_weather")
+    .description("Get the current weather in a given location")
+    .inputSchema(Tool.InputSchema.builder()
+        .properties(Tool.InputSchema.Properties.builder()
+            .putAdditionalProperty("location", JsonValue.from(Map.of("type", "string")))
+            .build())
+        .required(List.of("location"))
+        .build())
+    .build();
+
+MessageCreateParams params = MessageCreateParams.builder()
+    .model(Model.CLAUDE_SONNET_4_6)
+    .maxTokens(16000L)
+    .addTool(tool)
+    .addUserMessage("Weather in Paris?")
+    .build();
+```
+
+Đối với các vòng lặp tool thủ công, hãy xử lý các block `tool_use` trong response, gửi `tool_result` trở lại, lặp cho đến khi `stop_reason` là `"end_turn"`. Xem [khái niệm tool use trong shared](../../shared/tool-use-concepts.md).
+
+### Xây dựng `MessageParam` với Content Block (vòng lặp Tool Result)
+
+`MessageParam.Content` là một inner union class (string | list). Dùng alias `.contentOfBlockParams(List<ContentBlockParam>)` của builder — KHÔNG có class `MessageParamContent` riêng biệt với static `ofBlockParams`:
+
+```java
+import com.anthropic.models.messages.MessageParam;
+import com.anthropic.models.messages.ContentBlockParam;
+import com.anthropic.models.messages.ToolResultBlockParam;
+
+List<ContentBlockParam> results = List.of(
+    ContentBlockParam.ofToolResult(ToolResultBlockParam.builder()
+        .toolUseId(toolUseBlock.id())
+        .content(yourResultString)
+        .build())
+);
+
+MessageParam toolResultMsg = MessageParam.builder()
+    .role(MessageParam.Role.USER)
+    .contentOfBlockParams(results)   // builder alias for Content.ofBlockParams(...)
+    .build();
+```
+
+---
+
+## Structured Output (Đầu ra có cấu trúc)
+
+Overload dựa trên class sẽ tự động suy ra (derive) JSON schema từ POJO của bạn và trả về `.text()` có kiểu dữ liệu cụ thể — không cần schema thủ công, không cần parse thủ công.
+
+```java
+import com.anthropic.models.messages.StructuredMessageCreateParams;
+
+record Book(String title, String author) {}
+record BookList(List<Book> books) {}
+
+StructuredMessageCreateParams<BookList> params = MessageCreateParams.builder()
+    .model(Model.CLAUDE_SONNET_4_6)
+    .maxTokens(16000L)
+    .outputConfig(BookList.class)  // returns a typed builder
+    .addUserMessage("List 3 classic novels")
+    .build();
+
+client.messages().create(params).content().stream()
+    .flatMap(cb -> cb.text().stream())
+    .forEach(typed -> {
+        // typed.text() returns BookList, not String
+        for (Book b : typed.text().books()) System.out.println(b.title());
+    });
+```
+
+Hỗ trợ các annotation của Jackson: `@JsonPropertyDescription`, `@JsonIgnore`, `@ArraySchema(minItems=...)`. Cách dùng schema thủ công: `OutputConfig.builder().format(JsonOutputFormat.builder().schema(...).build())`.
+
+---
+
+## Các Tool do Anthropic định nghĩa
+
+Các kiểu có hậu tố phiên bản (version-suffixed); `name`/`type` được builder tự động set. Đa số loại tool đều có overload `.addTool()` trực tiếp; nơi nào thiếu (các tool mới hơn hoặc ít phổ biến — xem ghi chú advisor bên dưới), hãy bọc qua static factory của union type: `.addTool(BetaToolUnion.of<ToolName>(builder…build()))`. Web search và code execution được thực thi phía server; bash và text editor được thực thi phía client (bạn tự xử lý `tool_use` cục bộ — xem `shared/tool-use-concepts.md`).
+
+```java
+import com.anthropic.models.messages.WebSearchTool20260209;
+import com.anthropic.models.messages.ToolBash20250124;
+import com.anthropic.models.messages.ToolTextEditor20250728;
+import com.anthropic.models.messages.CodeExecutionTool20260120;
+
+.addTool(WebSearchTool20260209.builder()
+    .maxUses(5L)                              // optional
+    .allowedDomains(List.of("example.com"))   // optional
+    .build())
+.addTool(ToolBash20250124.builder().build())
+.addTool(ToolTextEditor20250728.builder().build())
+.addTool(CodeExecutionTool20260120.builder().build())
+```
+
+Cũng có sẵn: `WebFetchTool20260209`, `MemoryTool20250818`, `ToolSearchToolBm25_20251119`. Đối với advisor tool, dùng `BetaAdvisorTool20260301` trong namespace beta với `.addBeta("advisor-tool-2026-03-01")` (thực thi phía server; model advisor phải ≥ model executor). Không có overload `.addTool(BetaAdvisorTool20260301)` trực tiếp trên builder beta — hãy bọc qua static factory của `BetaToolUnion` cho loại advisor; nếu `javac` báo lỗi không nhận tên factory method cụ thể, chạy `javap com.anthropic.models.beta.messages.BetaToolUnion | grep -i advisor` để xem tên chính xác.
+
+### Namespace beta (MCP, compaction)
+
+Đối với các tính năng chỉ có ở beta, dùng `com.anthropic.models.beta.messages.*` — tên class có tiền tố `Beta` VÀ nằm trong package beta. `MessageCreateParams.Builder` của beta có các overload trực tiếp `.addTool(BetaToolBash20250124)` VÀ `.addMcpServer()`:
+
+```java
+import com.anthropic.models.beta.messages.MessageCreateParams;
+import com.anthropic.models.beta.messages.BetaToolBash20250124;
+import com.anthropic.models.beta.messages.BetaCodeExecutionTool20260120;
+import com.anthropic.models.beta.messages.BetaRequestMcpServerUrlDefinition;
+
+MessageCreateParams params = MessageCreateParams.builder()
+    .model(Model.CLAUDE_OPUS_4_8)
+    .maxTokens(16000L)
+    .addBeta("mcp-client-2025-11-20")
+    .addTool(BetaToolBash20250124.builder().build())
+    .addTool(BetaCodeExecutionTool20260120.builder().build())
+    .addMcpServer(BetaRequestMcpServerUrlDefinition.builder()
+        .name("my-server")
+        .url("https://example.com/mcp")
+        .build())
+    .addUserMessage("...")
+    .build();
+
+client.beta().messages().create(params);
+```
+
+Các kiểu `BetaTool*` KHÔNG thể hoán đổi (interchangeable) với `Tool*` không phải beta — chọn một namespace cho mỗi request.
+
+**Đọc các block server-tool trong response:** `ServerToolUseBlock` có `.id()`, `.name()` (enum), và `._input()` trả về `JsonValue` thô — KHÔNG có `.input()` có kiểu dữ liệu cụ thể. Với kết quả code execution, cần unwrap hai lớp:
+
+```java
+for (ContentBlock block : response.content()) {
+    block.serverToolUse().ifPresent(stu -> {
+        System.out.println("tool: " + stu.name() + " input: " + stu._input());
+    });
+    block.codeExecutionToolResult().ifPresent(r -> {
+        r.content().resultBlock().ifPresent(result -> {
+            System.out.println("stdout: " + result.stdout());
+            System.out.println("stderr: " + result.stderr());
+            System.out.println("exit: " + result.returnCode());
+        });
+    });
+}
+```
+
+---
+

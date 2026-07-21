@@ -133,3 +133,143 @@ When a user asks for a model by name, use this table to find the correct model I
 | "haiku 4.5"                               | `claude-haiku-4-5`             |
 | "haiku 3.5"                               | Retired — suggest `claude-haiku-4-5` |
 | "haiku 3"                                 | Deprecated — suggest `claude-haiku-4-5` |
+
+---
+
+## Bản dịch tiếng Việt
+
+# Danh mục Model Claude
+
+**Chỉ dùng đúng ID model được liệt kê trong file này.** Không bao giờ đoán hoặc tự tạo ID model — ID không chính xác sẽ gây ra lỗi API. Hãy dùng alias bất cứ khi nào có thể. Để có thông tin mới nhất, hãy WebFetch URL Models Overview trong `shared/live-sources.md`, hoặc truy vấn trực tiếp Models API (xem mục Khám phá Model theo Chương trình bên dưới).
+
+## Khám phá Model theo Chương trình (Programmatic)
+
+Đối với dữ liệu năng lực **trực tuyến (live)** — context window, số token output tối đa, hỗ trợ tính năng (thinking, vision, effort, structured outputs, v.v.) — hãy truy vấn Models API thay vì dựa vào các bảng đã cache bên dưới. Dùng cách này khi người dùng hỏi "context window của model X là bao nhiêu", "model X có hỗ trợ vision/thinking/effort không", "những model nào hỗ trợ tính năng Y", hoặc muốn chọn model theo năng lực tại runtime.
+
+```python
+m = client.models.retrieve("claude-opus-4-8")
+m.id                 # "claude-opus-4-8"
+m.display_name       # "Claude Opus 4.8"
+m.max_input_tokens   # context window (int)
+m.max_tokens         # số token output tối đa (int)
+
+# capabilities là một dict lồng nhau không có kiểu (untyped) — truy cập bằng ngoặc vuông, kiểm tra ["supported"] ở lá cây
+caps = m.capabilities
+caps["image_input"]["supported"]                       # vision
+caps["thinking"]["types"]["adaptive"]["supported"]     # adaptive thinking
+caps["effort"]["max"]["supported"]                     # effort: max (cũng có low/medium/high)
+caps["structured_outputs"]["supported"]
+caps["context_management"]["compact_20260112"]["supported"]
+
+# lọc qua tất cả model — duyệt trực tiếp đối tượng page (tự phân trang); ĐỪNG dùng .data
+[m for m in client.models.list()
+ if m.capabilities["thinking"]["types"]["adaptive"]["supported"]
+ and m.max_input_tokens >= 200_000]
+```
+
+Các trường cấp cao nhất (`id`, `display_name`, `max_input_tokens`, `max_tokens`) là các thuộc tính có kiểu (typed). `capabilities` là một dict — hãy dùng cách truy cập bằng ngoặc vuông (bracket access), không phải truy cập thuộc tính (attribute access). API trả về toàn bộ cây năng lực cho mọi model với `supported: true/false` ở mỗi lá, nên việc truy cập theo chuỗi ngoặc vuông là an toàn mà không cần dùng `.get()` để bảo vệ. TypeScript SDK: cùng tên phương thức, cũng tự động phân trang khi lặp (iteration).
+
+### Raw HTTP
+
+```bash
+curl https://api.anthropic.com/v1/models/claude-opus-4-8 \
+  -H "x-api-key: $ANTHROPIC_API_KEY" \
+  -H "anthropic-version: 2023-06-01"
+```
+
+```json
+{
+  "id": "claude-opus-4-8",
+  "display_name": "Claude Opus 4.8",
+  "max_input_tokens": 1000000,
+  "max_tokens": 128000,
+  "capabilities": {
+    "image_input": {"supported": true},
+    "structured_outputs": {"supported": true},
+    "thinking": {"supported": true, "types": {"enabled": {"supported": false}, "adaptive": {"supported": true}}},
+    "effort": {"supported": true, "low": {"supported": true}, …, "max": {"supported": true}},
+    …
+  }
+}
+```
+
+## Model Hiện tại (được khuyến nghị)
+
+| Tên thân thiện     | Alias (dùng cái này)    | Full ID                       | Context        | Output Tối đa | Trạng thái |
+|-------------------|---------------------|--------------------------------|----------------|------------|--------|
+| Claude Fable 5    | `claude-fable-5`      | —                             | 1M             | 128K       | Đang hoạt động |
+| Claude Mythos 5   | `claude-mythos-5`     | —                             | 1M             | 128K       | Đang hoạt động (chỉ dành cho Project Glasswing) |
+| Claude Opus 4.8   | `claude-opus-4-8`   | —                             | 1M             | 128K       | Đang hoạt động |
+| Claude Opus 4.7   | `claude-opus-4-7`   | —                             | 1M             | 128K       | Đang hoạt động |
+| Claude Opus 4.6   | `claude-opus-4-6`   | —                             | 1M             | 128K       | Đang hoạt động |
+| Claude Sonnet 5 | `claude-sonnet-5` | —                         | 1M             | 128K       | Đang hoạt động |
+| Claude Sonnet 4.6 | `claude-sonnet-4-6` | -                             | 1M             | 128K       | Đang hoạt động |
+| Claude Haiku 4.5  | `claude-haiku-4-5`  | `claude-haiku-4-5-20251001`   | 200K           | 64K        | Đang hoạt động |
+
+### Mô tả Model
+- **Claude Fable 5** — Model được phát hành rộng rãi có năng lực cao nhất của Anthropic, dành cho các công việc reasoning và agentic dài hạn (long-horizon) đòi hỏi khắt khe nhất. Cùng bề mặt API với Opus 4.7/4.8 với một breaking change mới: một `thinking: {type: "disabled"}` tường minh sẽ trả về lỗi 400 — hãy bỏ qua tham số `thinking` thay vì đặt nó (thinking luôn được bật; chuỗi suy luận thô (raw chain of thought) không bao giờ được trả về; bản tóm tắt qua `display: "summarized"`). Cùng bộ tokenizer với Opus 4.8 (số lượng token gần như không đổi so với Opus 4.7/4.8). Bộ phân loại an toàn (safety classifiers) có thể trả về `stop_reason: "refusal"`. Không có assistant prefill. Yêu cầu lưu trữ dữ liệu 30 ngày (không khả dụng dưới ZDR). Giá $10/$50 mỗi MTok; context window 1M (mặc định), output tối đa 128K. Xem `shared/model-migration.md` → Migrating to Claude Fable 5.
+- **Claude Mythos 5** — Cùng năng lực, giá cả, giới hạn, và hành vi API như Claude Fable 5; chỉ khác ID model. Chỉ khả dụng qua Project Glasswing, nơi nó tham gia (và kế thừa) Claude Mythos Preview chỉ-theo-lời-mời (`claude-mythos-preview`). Chỉ dùng nó khi tổ chức tham gia Project Glasswing; nếu không hãy dùng claude-fable-5.
+- **Claude Opus 4.8** — Model có năng lực cao nhất trong tầng Opus — tự chủ cao, tiên tiến nhất (state-of-the-art) trong công việc agentic dài hạn, công việc tri thức, và ghi nhớ; văn phong rõ ràng hơn, ấm áp hơn. Cùng bề mặt API với Opus 4.7 (chỉ có adaptive thinking; tham số sampling và `budget_tokens` đã bị loại bỏ). Context window 1M ở mức giá API tiêu chuẩn (không phụ phí long-context). Xem `shared/model-migration.md` → Migrating to Opus 4.8 — chuyển từ 4.7 → 4.8 chỉ là đổi ID model cộng với tinh chỉnh lại prompt, không có breaking change mới nào.
+- **Claude Opus 4.7** — Opus thế hệ trước. Tự chủ cao; mạnh về công việc agentic dài hạn, công việc tri thức, vision, và ghi nhớ. Chỉ có adaptive thinking; tham số sampling và `budget_tokens` đã bị loại bỏ. Context window 1M. Xem `shared/model-migration.md` → Migrating to Opus 4.7.
+- **Claude Opus 4.6** — Opus cũ hơn. Hỗ trợ adaptive thinking (khuyến nghị), tối đa 128K token output (cần streaming cho output lớn). Context window 1M.
+- **Claude Sonnet 5** — Sự kết hợp tốt nhất giữa tốc độ và trí tuệ trong tầng Sonnet; chất lượng gần bằng Opus trong coding và công việc agentic. Adaptive thinking bật mặc định (bỏ qua `thinking` sẽ chạy adaptive); `budget_tokens` thủ công đã bị loại bỏ; tham số sampling không mặc định bị từ chối. `effort` hỗ trợ `low`/`medium`/`high`/`xhigh`/`max`. Vision độ phân giải cao (2576px). Context window 1M, output tối đa 128K. Xem `shared/model-migration.md` → Migrating to Claude Sonnet 5.
+- **Claude Sonnet 4.6** — Sonnet thế hệ trước. Hỗ trợ adaptive thinking (khuyến nghị). Context window 1M. Output tối đa 128K token.
+- **Claude Haiku 4.5** — Model nhanh nhất và tiết kiệm chi phí nhất cho các tác vụ đơn giản.
+
+## Model Cũ (Legacy, vẫn đang hoạt động)
+
+| Tên thân thiện     | Alias (dùng cái này)    | Full ID                       | Trạng thái |
+|-------------------|---------------------|--------------------------------|--------|
+| Claude Opus 4.5   | `claude-opus-4-5`   | `claude-opus-4-5-20251101`    | Đang hoạt động |
+| Claude Opus 4.1   | `claude-opus-4-1`   | `claude-opus-4-1-20250805`    | Deprecated (ngừng hoạt động 2026-08-05 — hãy chuyển sang `claude-opus-4-8`) |
+| Claude Sonnet 4.5 | `claude-sonnet-4-5` | `claude-sonnet-4-5-20250929`  | Đang hoạt động |
+
+## Model Deprecated (sắp ngừng hoạt động)
+
+| Tên thân thiện     | Alias (dùng cái này)    | Full ID                       | Trạng thái     | Ngừng hoạt động      |
+|-------------------|---------------------|--------------------------------|------------|--------------|
+| Claude Sonnet 4   | `claude-sonnet-4-0` | `claude-sonnet-4-20250514`    | Deprecated | Chưa xác định          |
+| Claude Opus 4     | `claude-opus-4-0`   | `claude-opus-4-20250514`      | Deprecated | Chưa xác định          |
+| Claude Haiku 3    | —                   | `claude-3-haiku-20240307`     | Deprecated | 19/04/2026 |
+
+## Model Đã Ngừng hoạt động (Retired — không còn khả dụng)
+
+| Tên thân thiện     | Full ID                       | Đã ngừng     |
+|-------------------|--------------------------------|-------------|
+| Claude Sonnet 3.7 | `claude-3-7-sonnet-20250219`  | 19/02/2026 |
+| Claude Haiku 3.5  | `claude-3-5-haiku-20241022`   | 19/02/2026 |
+| Claude Opus 3     | `claude-3-opus-20240229`      | 05/01/2026 |
+| Claude Sonnet 3.5 | `claude-3-5-sonnet-20241022`  | 28/10/2025 |
+| Claude Sonnet 3.5 | `claude-3-5-sonnet-20240620`  | 28/10/2025 |
+| Claude Sonnet 3   | `claude-3-sonnet-20240229`    | 21/07/2025 |
+| Claude 2.1        | `claude-2.1`                  | 21/07/2025 |
+| Claude 2.0        | `claude-2.0`                  | 21/07/2025 |
+
+## Phân giải Yêu cầu của Người dùng
+
+Khi người dùng yêu cầu một model theo tên, hãy dùng bảng này để tìm đúng ID model:
+
+| Người dùng nói...                              | Dùng ID model này              |
+|-------------------------------------------|--------------------------------|
+| "fable", "model mạnh nhất"             | `claude-fable-5`                 |
+| "mạnh mẽ nhất"                           | `claude-fable-5`                 |
+| "mythos", "mythos 5"                      | `claude-mythos-5` (chỉ dành cho người tham gia Project Glasswing; nếu không hãy dùng `claude-fable-5`) |
+| "mythos preview"                          | `claude-mythos-5` (kế thừa từ `claude-mythos-preview` — xem hướng dẫn migration) |
+| "opus"                                    | `claude-opus-4-8`              |
+| "opus 4.8"                                | `claude-opus-4-8`              |
+| "opus 4.7"                                | `claude-opus-4-7`              |
+| "opus 4.6"                                | `claude-opus-4-6`              |
+| "opus 4.5"                                | `claude-opus-4-5`              |
+| "opus 4.1"                                | `claude-opus-4-1` (deprecated, ngừng hoạt động 2026-08-05 — đề xuất `claude-opus-4-8`) |
+| "opus 4", "opus 4.0"                      | `claude-opus-4-0` (deprecated — đề xuất `claude-opus-4-8`) |
+| "sonnet", "cân bằng"                      | `claude-sonnet-5`           |
+| "sonnet 5"                                | `claude-sonnet-5`           |
+| "sonnet 4.6"                              | `claude-sonnet-4-6`            |
+| "sonnet 4.5"                              | `claude-sonnet-4-5`            |
+| "sonnet 4", "sonnet 4.0"                  | `claude-sonnet-4-0` (deprecated — đề xuất `claude-sonnet-5`) |
+| "sonnet 3.7"                              | Đã ngừng hoạt động — đề xuất `claude-sonnet-5` |
+| "sonnet 3.5"                              | Đã ngừng hoạt động — đề xuất `claude-sonnet-5` |
+| "haiku", "nhanh", "rẻ"                  | `claude-haiku-4-5`             |
+| "haiku 4.5"                               | `claude-haiku-4-5`             |
+| "haiku 3.5"                               | Đã ngừng hoạt động — đề xuất `claude-haiku-4-5` |
+| "haiku 3"                                 | Deprecated — đề xuất `claude-haiku-4-5` |

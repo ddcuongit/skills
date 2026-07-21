@@ -94,3 +94,57 @@ azureAi→Foundry; *Beta suffix→β; prop absent→❌). Per-row citations:
   vtx = build-with-claude/claude-on-vertex-ai.mdx
   fdy = build-with-claude/claude-in-microsoft-foundry.mdx
 -->
+
+---
+
+## Bản dịch tiếng Việt
+
+# Khả năng hỗ trợ theo nền tảng (Platform Availability)
+
+Tính năng nào hoạt động trên nền tảng nhà cung cấp nào. **Bảng này là nguồn thông tin duy nhất đáng tin cậy trong skill này** — các phần theo từng tính năng ở nơi khác sẽ trỏ về đây thay vì lặp lại thông tin về khả năng hỗ trợ. Khi viết code cho một nền tảng bên thứ ba (Bedrock, Vertex, Foundry) hoặc Claude Platform on AWS, hãy kiểm tra bảng này trước tiên; một tính năng không được hỗ trợ ở đó nghĩa là hãy dùng bề mặt Claude API first-party hoặc một cách tiếp cận khác.
+
+Các cột: **1P** = Claude API first-party, **P-AWS** = Claude Platform on AWS (do Anthropic vận hành, ngang bằng ngay trong ngày), **Bedrock** = Amazon Bedrock, **Vertex** = Google Cloud Vertex AI, **Foundry** = Microsoft Foundry. ✅ = GA (chính thức), β = beta, ❌ = không hỗ trợ.
+
+| Tính năng | 1P | P-AWS | Bedrock | Vertex | Foundry | Ghi chú |
+|---|---|---|---|---|---|---|
+| Messages, streaming, tool use | ✅ | ✅ | ✅ | ✅ | ✅ | API cốt lõi |
+| Đầu vào PDF | ✅ | ✅ | ✅ | ✅ | β | |
+| Structured outputs / strict tool use | ✅ | ✅ | ✅ | ✅ | β | |
+| Adaptive thinking / effort | ✅ | ✅ | ✅ | ✅ | β | |
+| Extended thinking | ✅ | ✅ | ✅ | ✅ | β | |
+| Prompt caching (5 phút, 1 giờ) | ✅ | ✅ | ✅ | ✅ | β | |
+| Automatic prompt caching | ✅ | ✅ | ❌ | ❌ | β | |
+| Đếm token | ✅ | ✅ | ✅ | ✅ | β | |
+| Citations | ✅ | ✅ | ✅ | ✅ | β | |
+| Khối nội dung search results | ✅ | ✅ | ✅ | ✅ | β | |
+| Fine-grained tool streaming | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| Compaction | β | β | β | β | β | |
+| Context editing | β | β | β | β | β | |
+| Context windows (1M) | ✅ | ✅ | ✅ | ✅ | β | |
+| `inference_geo` (lưu trú dữ liệu) | ✅ | ✅ | ❌ | ❌ | ❌ | |
+| **Server-side tools** | | | | | | |
+| &nbsp;&nbsp;Web search | ✅ | ✅ | ❌ | ✅ | β | Vertex: chỉ `web_search_20250305` cơ bản (không có bộ lọc động `_20260209`) |
+| &nbsp;&nbsp;Web fetch | ✅ | ✅ | ❌ | ❌ | β | |
+| &nbsp;&nbsp;Code execution | ✅ | ✅ | ❌ | ❌ | β | |
+| &nbsp;&nbsp;Tool search | ✅ | ✅ | ✅ | ✅ | β | Bedrock: chỉ InvokeModel API, không hỗ trợ Converse |
+| &nbsp;&nbsp;Advisor tool | β | β | ❌ | ❌ | ❌ | |
+| **Client-implemented tools** | | | | | | |
+| &nbsp;&nbsp;Bash, text editor, memory | ✅ | ✅ | ✅ | ✅ | β | |
+| &nbsp;&nbsp;Computer use | β | β | β | β | β | |
+| **Agentic / orchestration** | | | | | | |
+| &nbsp;&nbsp;Agent Skills (Messages API) | β | β | ❌ | ❌ | β | |
+| &nbsp;&nbsp;Programmatic tool calling | ✅ | ✅ | ❌ | ❌ | β | |
+| &nbsp;&nbsp;MCP connector | β | β | ❌ | ❌ | β | |
+| &nbsp;&nbsp;Managed Agents | β | β | ❌ | ❌ | ❌ | Foundry ❌ được suy luận (không thấy đề cập trong tài liệu Foundry theo cả hai chiều) |
+| &nbsp;&nbsp;Self-hosted sandboxes | β | β | ❌ | ❌ | ❌ | P-AWS: endpoint liệt kê `GET /v1/environments/{id}/work` không được hỗ trợ; các endpoint work khác vẫn OK |
+| **API endpoints** | | | | | | |
+| &nbsp;&nbsp;Message Batches | ✅ | ✅ | ❌ | ❌ | ❌ | |
+| &nbsp;&nbsp;Files API | β | β | ❌ | ❌ | β | |
+| &nbsp;&nbsp;Models API | ✅ | ✅ | ❌ | ❌ | ❌ | |
+| **Khác** | | | | | | |
+| &nbsp;&nbsp;System message giữa cuộc hội thoại | ✅ | ✅ | ❌ | ❌ | ❌ | Chỉ Claude Opus 4.8 |
+| &nbsp;&nbsp;Fast mode | β | ❌ | ❌ | ❌ | ❌ | Bản xem trước nghiên cứu (research preview), beta `fast-mode-2026-02-01`, chỉ trên API first-party |
+| &nbsp;&nbsp;Cache diagnostics | β | ❌ | ❌ | ❌ | ❌ | Chỉ trên API first-party |
+| &nbsp;&nbsp;Task budgets | β | β | ❌ | ❌ | ❌ | Beta header `task-budgets-2026-03-13`; khả năng hỗ trợ trên bên thứ ba (3P) chưa được ghi nhận — giả định là không hỗ trợ |
+
+> Ghi chú: khối chú thích "GROUNDING" ở trên là ghi chú nội bộ dành cho reviewer (bị loại bỏ tại runtime bởi `processSkillMarkdown`) và được giữ nguyên không dịch vì đây là dữ liệu tham chiếu file:dòng, không phải nội dung văn bản dành cho người đọc.

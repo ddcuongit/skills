@@ -333,3 +333,343 @@ session = client.beta.sessions.create(
 ```
 
 See `shared/managed-agents-tools.md` §Vaults for creating vaults and adding credentials.
+
+---
+
+## Bản dịch tiếng Việt
+
+# Managed Agents — Python
+
+> **Các binding không được trình bày ở đây:** README này chỉ đề cập đến các luồng managed-agents phổ biến nhất cho Python. Nếu bạn cần một class, method, namespace, field, hoặc hành vi nào không được trình bày ở đây, hãy dùng WebFetch để tra cứu repo Python SDK **hoặc trang tài liệu liên quan** từ `shared/live-sources.md` thay vì đoán mò. Đừng suy diễn từ cấu trúc cURL hoặc từ SDK của ngôn ngữ khác.
+
+> **Agent tồn tại lâu dài (persistent) — chỉ tạo một lần, sau đó tham chiếu bằng ID.** Lưu lại agent ID được trả về từ `agents.create` và truyền nó vào mỗi lần gọi `sessions.create` tiếp theo; không gọi `agents.create` trong luồng xử lý request. Anthropic CLI là một cách tiện lợi để tạo agent và environment từ YAML được quản lý bằng version control — URL của nó nằm trong `shared/live-sources.md`. Các ví dụ dưới đây minh họa việc tạo agent ngay trong code cho đầy đủ ý; trong môi trường production, lệnh tạo (create) nên nằm ở bước thiết lập (setup), không nằm trong luồng xử lý request.
+
+## Cài đặt
+
+```bash
+pip install anthropic
+```
+
+## Khởi tạo Client
+
+```python
+import anthropic
+
+# Mặc định — tự động lấy thông tin xác thực từ môi trường:
+# ANTHROPIC_API_KEY, hoặc ANTHROPIC_AUTH_TOKEN, hoặc profile từ `ant auth login`.
+# Ưu tiên dùng cách này khi phát triển local; không hardcode key.
+client = anthropic.Anthropic()
+
+# Chỉ định API key rõ ràng (chỉ dùng khi bắt buộc phải truyền một key cụ thể)
+client = anthropic.Anthropic(api_key="your-api-key")
+```
+
+---
+
+## Tạo một Environment
+
+```python
+environment = client.beta.environments.create(
+    name="my-dev-env",
+    config={
+        "type": "cloud",
+        "networking": {"type": "unrestricted"},
+    },
+)
+print(environment.id)  # env_...
+```
+
+---
+
+## Tạo một Agent (bước bắt buộc đầu tiên)
+
+> ⚠️ **Không có cấu hình agent inline.** `model`/`system`/`tools` thuộc về đối tượng agent, không thuộc về session. Luôn bắt đầu bằng `agents.create()` — session chỉ nhận `agent={"type": "agent", "id": agent.id}`.
+
+### Tối thiểu
+
+```python
+# 1. Tạo agent (có thể tái sử dụng, có versioning)
+agent = client.beta.agents.create(
+    name="Coding Assistant",
+    model="claude-opus-4-8",
+    tools=[{"type": "agent_toolset_20260401", "default_config": {"enabled": True}}],
+)
+
+# 2. Bắt đầu một session
+session = client.beta.sessions.create(
+    agent={"type": "agent", "id": agent.id, "version": agent.version},
+    environment_id=environment.id,
+)
+print(session.id, session.status)
+print(f"Trace: https://platform.claude.com/workspaces/default/sessions/{session.id}")
+```
+
+### Kèm system prompt và tool tùy chỉnh
+
+```python
+import os
+
+agent = client.beta.agents.create(
+    name="Code Reviewer",
+    model="claude-opus-4-8",
+    system="You are a senior code reviewer.",
+    tools=[
+        {"type": "agent_toolset_20260401"},
+        {
+            "type": "custom",
+            "name": "run_tests",
+            "description": "Run the test suite",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "test_path": {"type": "string", "description": "Path to test file"}
+                },
+                "required": ["test_path"],
+            },
+        },
+    ],
+)
+
+session = client.beta.sessions.create(
+    agent={"type": "agent", "id": agent.id, "version": agent.version},
+    environment_id=environment.id,
+    title="Code review session",
+    resources=[
+        {
+            "type": "github_repository",
+            "url": "https://github.com/owner/repo",
+            "mount_path": "/workspace/repo",
+            "authorization_token": os.environ["GITHUB_TOKEN"],
+            "branch": "main",
+        }
+    ],
+)
+```
+
+---
+
+## Gửi một User Message
+
+```python
+client.beta.sessions.events.send(
+    session_id=session.id,
+    events=[
+        {
+            "type": "user.message",
+            "content": [{"type": "text", "text": "Review the auth module"}],
+        }
+    ],
+)
+```
+
+> 💡 **Stream trước:** Mở stream *trước* (hoặc đồng thời với) việc gửi message. Stream chỉ chuyển đến các sự kiện xảy ra sau khi nó được mở — nếu mở stream sau khi gửi, các sự kiện xảy ra sớm sẽ đến dồn thành một đợt (batch). Xem [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
+
+---
+
+## Stream Event (SSE)
+
+```python
+import json
+
+# Stream trước: mở stream, sau đó gửi trong khi stream đang hoạt động
+with client.beta.sessions.events.stream(
+    session_id=session.id,
+) as stream:
+    client.beta.sessions.events.send(
+        session_id=session.id,
+        events=[{"type": "user.message", "content": [{"type": "text", "text": "..."}]}],
+    )
+    for event in stream:
+        ...  # xử lý event
+
+# Duyệt stream độc lập:
+with client.beta.sessions.events.stream(
+    session_id=session.id,
+) as stream:
+    for event in stream:
+        if event.type == "agent.message":
+            for block in event.content:
+                if block.type == "text":
+                    print(block.text, end="", flush=True)
+        elif event.type == "agent.custom_tool_use":
+            # Lệnh gọi custom tool — session hiện đang ở trạng thái idle
+            print(f"\nCustom tool call: {event.name}")
+            print(f"Input: {json.dumps(event.input)}")
+            # Gửi kết quả trở lại (xem bên dưới)
+        elif event.type == "session.status_idle":
+            print("\n--- Agent idle ---")
+        elif event.type == "session.status_terminated":
+            print("\n--- Session terminated ---")
+            break
+```
+
+---
+
+## Cung cấp kết quả Custom Tool
+
+```python
+client.beta.sessions.events.send(
+    session_id=session.id,
+    events=[
+        {
+            "type": "user.custom_tool_result",
+            "custom_tool_use_id": "sevt_abc123",
+            "content": [{"type": "text", "text": "All 42 tests passed."}],
+        }
+    ],
+)
+```
+
+---
+
+## Poll Event
+
+```python
+events = client.beta.sessions.events.list(
+    session_id=session.id,
+)
+for event in events.data:
+    print(f"{event.type}: {event.id}")
+```
+
+> ⚠️ **Ưu tiên dùng SDK thay vì `requests`/`httpx` thô.** Nếu bạn tự viết vòng lặp poll, đừng cho rằng `timeout=(5, 60)` hoặc `httpx.Timeout(120)` giới hạn tổng thời lượng của lệnh gọi — cả hai đều là timeout đọc (read timeout) **theo từng chunk** (được reset ở mỗi byte nhận được), vì vậy một response chảy nhỏ giọt (trickling) có thể chặn (block) mãi mãi. Để có một deadline theo đồng hồ thực sự cứng, hãy theo dõi `time.monotonic()` ở cấp vòng lặp và thoát ra một cách rõ ràng, hoặc bọc bằng `asyncio.wait_for()`. Xem [Receiving Events](../../shared/managed-agents-events.md#receiving-events).
+
+---
+
+## Vòng lặp Streaming đầy đủ với Custom Tools
+
+```python
+import json
+
+
+def run_custom_tool(tool_name: str, tool_input: dict) -> str:
+    """Execute a custom tool and return the result."""
+    if tool_name == "run_tests":
+        # Triển khai tool của bạn ở đây
+        return "All tests passed."
+    return f"Unknown tool: {tool_name}"
+
+
+def run_session(client, session_id: str):
+    """Stream events and handle custom tool calls."""
+    while True:
+        with client.beta.sessions.events.stream(
+            session_id=session_id,
+        ) as stream:
+            tool_calls = []
+            for event in stream:
+                if event.type == "agent.message":
+                    for block in event.content:
+                        if block.type == "text":
+                            print(block.text, end="", flush=True)
+                elif event.type == "agent.custom_tool_use":
+                    tool_calls.append(event)
+                elif event.type == "session.status_idle":
+                    break
+                elif event.type == "session.status_terminated":
+                    return
+
+        if not tool_calls:
+            break
+
+        # Xử lý các lệnh gọi custom tool
+        results = []
+        for call in tool_calls:
+            result = run_custom_tool(call.name, call.input)
+            results.append({
+                "type": "user.custom_tool_result",
+                "custom_tool_use_id": call.id,
+                "content": [{"type": "text", "text": result}],
+            })
+
+        client.beta.sessions.events.send(
+            session_id=session_id,
+            events=results,
+        )
+```
+
+---
+
+## Tải một File lên
+
+```python
+with open("data.csv", "rb") as f:
+    file = client.beta.files.upload(
+        file=f,
+    )
+
+# Sử dụng trong một session
+session = client.beta.sessions.create(
+    agent={"type": "agent", "id": agent.id, "version": agent.version},
+    environment_id=environment.id,
+    resources=[{"type": "file", "file_id": file.id, "mount_path": "/workspace/data.csv"}],
+)
+```
+
+---
+
+## Liệt kê và Tải xuống File của Session
+
+Liệt kê các file mà agent đã ghi vào `/mnt/session/outputs/` trong quá trình session, sau đó tải chúng xuống.
+
+```python
+# Liệt kê các file liên quan đến một session
+files = client.beta.files.list(
+    scope_id=session.id,
+    betas=["managed-agents-2026-04-01"],
+)
+for f in files.data:
+    print(f.filename, f.size_bytes)
+    # Tải từng file xuống và lưu vào đĩa
+    file_content = client.beta.files.download(f.id)
+    file_content.write_to_file(f.filename)
+```
+
+> 💡 Có một độ trễ đánh chỉ mục (indexing lag) ngắn (~1–3 giây) giữa thời điểm `session.status_idle` và lúc các file output xuất hiện trong `files.list`. Hãy thử lại một hoặc hai lần nếu danh sách trống.
+
+---
+
+## Quản lý Session
+
+```python
+# Lấy thông tin chi tiết session
+session = client.beta.sessions.retrieve(session_id="sesn_011CZxAbc123Def456")
+print(session.status, session.usage)
+
+# Liệt kê các session
+sessions = client.beta.sessions.list()
+
+# Xóa một session
+client.beta.sessions.delete(session_id="sesn_011CZxAbc123Def456")
+
+# Lưu trữ (archive) một session
+client.beta.sessions.archive(session_id="sesn_011CZxAbc123Def456")
+```
+
+---
+
+## Tích hợp MCP Server
+
+```python
+# Agent khai báo MCP server (không có xác thực ở đây — xác thực nằm trong vault)
+agent = client.beta.agents.create(
+    name="MCP Agent",
+    model="claude-opus-4-8",
+    mcp_servers=[
+        {"type": "url", "name": "my-tools", "url": "https://my-mcp-server.example.com/sse"},
+    ],
+    tools=[
+        {"type": "agent_toolset_20260401", "default_config": {"enabled": True}},
+        {"type": "mcp_toolset", "mcp_server_name": "my-tools"},
+    ],
+)
+
+# Session đính kèm vault chứa thông tin xác thực cho các URL MCP server đó
+session = client.beta.sessions.create(
+    agent=agent.id,
+    environment_id=environment.id,
+    vault_ids=[vault.id],
+)
+```
+
+Xem `shared/managed-agents-tools.md` §Vaults để biết cách tạo vault và thêm thông tin xác thực.

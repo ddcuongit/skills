@@ -177,3 +177,187 @@ except anthropic.APIStatusError as e:
 4. **Use timeouts** — Set appropriate timeouts for your application
 5. **Default to streaming** — Use `.get_final_message()` to get the complete response even when streaming, giving you timeout protection without needing to handle individual events
 6. **Large `max_tokens` without streaming raises `ValueError`** — The SDK refuses non-streaming requests it estimates will exceed ~10 minutes (idle connections drop). Pass `stream=True` / use `messages.stream()`, or explicitly override `timeout`, to suppress the guard.
+
+---
+
+## Bản dịch tiếng Việt
+
+# Streaming — Python
+
+## Bắt đầu nhanh
+
+```python
+with client.messages.stream(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    messages=[{"role": "user", "content": "Write a story"}]
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+### Async
+
+```python
+async with async_client.messages.stream(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    messages=[{"role": "user", "content": "Write a story"}]
+) as stream:
+    async for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+### Cấp thấp: `stream=True`
+
+`messages.stream()` (ở trên) là hàm hỗ trợ được khuyến nghị — nó tự tích lũy trạng thái và cung cấp `text_stream` / `get_final_message()`. Nếu bạn chỉ cần iterator sự kiện thô và muốn giảm mức sử dụng bộ nhớ, hãy truyền `stream=True` cho `messages.create()` thay thế:
+
+```python
+for event in client.messages.create(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    messages=[{"role": "user", "content": "Write a story"}],
+    stream=True,
+):
+    print(event.type)
+```
+
+Ở dạng này, không có việc tích lũy message cuối cùng nào được thực hiện tự động cho bạn.
+
+---
+
+## Xử lý các loại nội dung khác nhau
+
+Claude có thể trả về text, thinking block, hoặc tool use. Xử lý mỗi loại cho phù hợp:
+
+> **Fable 5 / Opus 4.8 / Opus 4.7 / Opus 4.6:** Dùng `thinking: {type: "adaptive"}`. Với các model cũ hơn, dùng `thinking: {type: "enabled", budget_tokens: N}` thay thế.
+
+```python
+with client.messages.stream(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    thinking={"type": "adaptive", "display": "summarized"},  # display là tùy chọn opt-in: mặc định sẽ bị bỏ qua (không có nội dung thinking) trên Fable 5 / Mythos 5 / Opus 4.8 / 4.7
+    messages=[{"role": "user", "content": "Analyze this problem"}]
+) as stream:
+    for event in stream:
+        if event.type == "content_block_start":
+            if event.content_block.type == "thinking":
+                print("\n[Thinking...]")
+            elif event.content_block.type == "text":
+                print("\n[Response:]")
+
+        elif event.type == "content_block_delta":
+            if event.delta.type == "thinking_delta":
+                print(event.delta.thinking, end="", flush=True)
+            elif event.delta.type == "text_delta":
+                print(event.delta.text, end="", flush=True)
+```
+
+---
+
+## Streaming kết hợp với Tool Use
+
+Trình chạy tool (tool runner) của Python hiện tại trả về các message hoàn chỉnh. Hãy dùng streaming cho từng lệnh gọi API riêng lẻ trong một vòng lặp thủ công nếu bạn cần streaming theo từng token khi dùng tools:
+
+```python
+with client.messages.stream(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    tools=tools,
+    messages=messages
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+
+    response = stream.get_final_message()
+    # Tiếp tục thực thi tool nếu response.stop_reason == "tool_use"
+```
+
+---
+
+## Lấy Message cuối cùng
+
+```python
+with client.messages.stream(
+    model="claude-opus-4-8",
+    max_tokens=64000,
+    messages=[{"role": "user", "content": "Hello"}]
+) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+
+    # Lấy toàn bộ message sau khi streaming xong
+    final_message = stream.get_final_message()
+    print(f"\n\nTokens used: {final_message.usage.output_tokens}")
+```
+
+---
+
+## Streaming kèm cập nhật tiến trình
+
+```python
+def stream_with_progress(client, **kwargs):
+    """Stream a response with progress updates."""
+    total_tokens = 0
+    content_parts = []
+
+    with client.messages.stream(**kwargs) as stream:
+        for event in stream:
+            if event.type == "content_block_delta":
+                if event.delta.type == "text_delta":
+                    text = event.delta.text
+                    content_parts.append(text)
+                    print(text, end="", flush=True)
+
+            elif event.type == "message_delta":
+                if event.usage and event.usage.output_tokens is not None:
+                    total_tokens = event.usage.output_tokens
+
+        final_message = stream.get_final_message()
+
+    print(f"\n\n[Tokens used: {total_tokens}]")
+    return "".join(content_parts)
+```
+
+---
+
+## Xử lý lỗi trong Stream
+
+```python
+try:
+    with client.messages.stream(
+        model="claude-opus-4-8",
+        max_tokens=64000,
+        messages=[{"role": "user", "content": "Write a story"}]
+    ) as stream:
+        for text in stream.text_stream:
+            print(text, end="", flush=True)
+except anthropic.APIConnectionError:
+    print("\nConnection lost. Please retry.")
+except anthropic.RateLimitError:
+    print("\nRate limited. Please wait and retry.")
+except anthropic.APIStatusError as e:
+    print(f"\nAPI error: {e.status_code}")
+```
+
+---
+
+## Các loại Stream Event
+
+| Loại Event            | Mô tả                 | Thời điểm xảy ra                     |
+| --------------------- | --------------------------- | ---------------------------------- |
+| `message_start`       | Chứa metadata của message   | Một lần duy nhất, khi bắt đầu             |
+| `content_block_start` | Một content block mới bắt đầu | Khi một block text/tool_use bắt đầu |
+| `content_block_delta` | Cập nhật nội dung gia tăng  | Với mỗi token/chunk              |
+| `content_block_stop`  | Content block đã hoàn tất  | Khi một block kết thúc |
+| `message_delta`       | Cập nhật ở cấp độ message      | Chứa `stop_reason`, usage     |
+| `message_stop`        | Message đã hoàn tất            | Một lần duy nhất, khi kết thúc                   |
+
+## Thực hành tốt nhất
+
+1. **Luôn flush output** — Dùng `flush=True` để hiển thị token ngay lập tức
+2. **Xử lý các response chưa hoàn chỉnh** — Nếu stream bị gián đoạn, bạn có thể chỉ nhận được nội dung chưa đầy đủ
+3. **Theo dõi số token sử dụng** — Event `message_delta` chứa thông tin usage
+4. **Sử dụng timeout** — Đặt timeout phù hợp cho ứng dụng của bạn
+5. **Mặc định nên dùng streaming** — Dùng `.get_final_message()` để lấy toàn bộ response ngay cả khi đang streaming, giúp bạn có sự bảo vệ về timeout mà không cần xử lý từng event riêng lẻ
+6. **`max_tokens` lớn mà không dùng streaming sẽ raise `ValueError`** — SDK từ chối các request không streaming mà nó ước tính sẽ vượt quá ~10 phút (các kết nối rảnh sẽ bị ngắt). Truyền `stream=True` / dùng `messages.stream()`, hoặc ghi đè `timeout` một cách rõ ràng, để bỏ qua cơ chế bảo vệ này.

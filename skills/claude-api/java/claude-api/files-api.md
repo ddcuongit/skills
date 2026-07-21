@@ -23,3 +23,33 @@ BetaRequestDocumentBlock doc = BetaRequestDocumentBlock.builder()
 ```
 
 Other methods: `.list()`, `.delete(String fileId)`, `.download(String fileId)`, `.retrieveMetadata(String fileId)`.
+
+---
+
+## Bản dịch tiếng Việt
+
+# Files API — Java
+
+## Files API (Beta)
+
+Nằm dưới `client.beta().files()`. Việc tham chiếu file trong message cần dùng các kiểu message beta (`DocumentBlockParam.Source` bản không phải beta không có biến thể theo file-ID).
+
+```java
+import com.anthropic.models.beta.files.FileUploadParams;
+import com.anthropic.models.beta.files.FileMetadata;
+import com.anthropic.models.beta.messages.BetaRequestDocumentBlock;
+import com.anthropic.models.beta.messages.BetaFileDocumentSource;
+import java.nio.file.Paths;
+
+FileMetadata meta = client.beta().files().upload(
+    FileUploadParams.builder()
+        .file(Paths.get("/path/to/doc.pdf"))  // or .file(InputStream) or .file(byte[])
+        .build());
+
+// Reference in a beta message:
+BetaRequestDocumentBlock doc = BetaRequestDocumentBlock.builder()
+    .source(BetaFileDocumentSource.builder().fileId(meta.id()).build())
+    .build();
+```
+
+Các phương thức khác: `.list()`, `.delete(String fileId)`, `.download(String fileId)`, `.retrieveMetadata(String fileId)`.

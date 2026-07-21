@@ -121,3 +121,131 @@ Switch on `data.type`, fetch the resource by `data.id`, return any **2xx** to ac
 - **3xx is failure.** Redirects are not followed — update the URL in Console if your endpoint moves.
 - **Auto-disable** after ~20 consecutive failed deliveries, or immediately if the hostname resolves to a private IP or returns a redirect. Re-enable manually in Console.
 - **Thin payload is intentional.** Don't expect `stop_reason`, `outcome_evaluations`, credential secrets, etc. on the webhook body — fetch the resource.
+
+---
+
+## Bản dịch tiếng Việt
+
+# Managed Agents — Webhook
+
+Anthropic có thể POST tới endpoint HTTPS của bạn khi một resource Managed Agents thay đổi trạng thái — một giải pháp thay thế cho việc giữ một SSE stream hoặc polling. Payload **gọn nhẹ (thin)** (chỉ gồm loại event + ID resource); khi nhận được, hãy fetch resource để lấy trạng thái hiện tại. Mọi lượt gửi (delivery) đều được ký bằng HMAC.
+
+> **Chiều hướng là điều quan trọng.** Trang này đề cập đến các thông báo theo chiều *Anthropic → bạn* về trạng thái session/vault. Nó **không** đề cập đến các webhook theo chiều *bên thứ ba → bạn* dùng để *kích hoạt* một session (ví dụ một handler push GitHub gọi `sessions.create()`) — đó là mã ứng dụng thông thường phía bạn, không có định dạng wire riêng của Anthropic.
+
+---
+
+## Đăng ký một endpoint (chỉ qua Console)
+
+Console → **Manage → Webhooks**. Hiện chưa có API quản lý endpoint theo chương trình (programmatic). Việc xoay vòng secret cũng được hỗ trợ từ cùng trang đó.
+
+| Trường | Ràng buộc |
+|---|---|
+| URL | HTTPS trên cổng 443, hostname có thể phân giải công khai |
+| Loại event | Đăng ký theo `data.type` — bạn chỉ nhận các loại đã đăng ký (cộng với event test) |
+| Signing secret | Tiền tố `whsec_`, 32 byte, **chỉ hiển thị một lần lúc tạo** — hãy lưu lại |
+
+---
+
+## Xác minh chữ ký
+
+Mọi lượt gửi đều được ký bằng HMAC. **Hãy dùng `client.beta.webhooks.unwrap()` của SDK** — nó xác minh chữ ký, từ chối các payload cũ hơn ~5 phút, và trả về event đã được parse. Nó đọc secret `whsec_` từ `ANTHROPIC_WEBHOOK_SIGNING_KEY`.
+
+```python
+import anthropic
+from flask import Flask, request
+
+client = anthropic.Anthropic()  # đọc ANTHROPIC_WEBHOOK_SIGNING_KEY từ env
+app = Flask(__name__)
+
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    try:
+        event = client.beta.webhooks.unwrap(
+            request.get_data(as_text=True),
+            headers=dict(request.headers),
+        )
+    except Exception:
+        return "invalid signature", 400
+
+    if event.id in seen_event_ids:  # loại trùng (dedupe) các lần retry — id theo từng event, không phải theo từng lượt gửi
+        return "", 204
+    seen_event_ids.add(event.id)
+
+    match event.data.type:
+        case "session.status_idled":
+            session = client.beta.sessions.retrieve(event.data.id)
+            notify_user(session)
+        case "vault_credential.refresh_failed":
+            alert_oncall(event.data.id)
+
+    return "", 204
+```
+
+Hãy truyền **phần thân request thô (raw)** cho `unwrap()` — các framework tái tuần tự hóa (re-serialize) JSON (Express `.json()`, Flask `.get_json()`) sẽ thay đổi các byte và phá vỡ MAC. Đối với các ngôn ngữ khác, hãy tìm binding `beta.webhooks.unwrap` trong repo SDK (`shared/live-sources.md`); đừng tự viết tay việc xác minh.
+
+---
+
+## Envelope của payload
+
+```json
+{
+  "type": "event",
+  "id": "event_01ABC...",
+  "created_at": "2026-03-18T14:05:22Z",
+  "data": {
+    "type": "session.status_idled",
+    "id": "session_01XYZ...",
+    "organization_id": "8a3d2f1e-...",
+    "workspace_id": "c7b0e4d9-..."
+  }
+}
+```
+
+Hãy switch theo `data.type`, fetch resource theo `data.id`, trả về bất kỳ mã **2xx** nào để xác nhận (acknowledge). `created_at` là thời điểm *chuyển trạng thái* xảy ra, không phải thời điểm webhook được gửi.
+
+---
+
+## Các giá trị `data.type` được hỗ trợ
+
+| `data.type` | Kích hoạt khi |
+|---|---|
+| `session.status_scheduled` | Session được tạo và sẵn sàng nhận event |
+| `session.status_run_started` | Việc thực thi agent bắt đầu (mỗi lần chuyển sang `running`) |
+| `session.status_idled` | Agent đang chờ input (phê duyệt tool, kết quả custom tool, hoặc message tiếp theo) |
+| `session.status_terminated` | Session gặp lỗi cuối cùng (terminal) |
+| `session.thread_created` | Multiagent: coordinator mở một thread subagent mới |
+| `session.thread_idled` | Multiagent: một thread subagent đang chờ input |
+| `session.outcome_evaluation_ended` | Grader outcome hoàn tất một iteration |
+| `vault.archived` | Vault đã được archive |
+| `vault.created` | Vault đã được tạo |
+| `vault.deleted` | Vault đã bị xóa |
+| `vault_credential.archived` | Credential vault đã được archive |
+| `vault_credential.created` | Credential vault đã được tạo |
+| `vault_credential.deleted` | Credential vault đã bị xóa |
+| `vault_credential.refresh_failed` | Credential vault OAuth của MCP refresh thất bại |
+| `agent.created` | Agent đã được tạo |
+| `agent.updated` | Một phiên bản (version) agent mới đã được publish. Các cập nhật không tạo ra phiên bản mới sẽ **không** kích hoạt event này. |
+| `agent.archived` | Agent đã được archive |
+| `agent.deleted` | Agent đã bị xóa vĩnh viễn — không còn đối tượng nào để fetch; hãy coi chính event này là thông tin cuối cùng |
+| `deployment.created` | Scheduled deployment đã được tạo |
+| `deployment.updated` | Thuộc tính deployment đã thay đổi (ví dụ lịch bị sửa) |
+| `deployment.paused` | Deployment bị tạm dừng — theo yêu cầu, hoặc tự động khi một lần chạy theo lịch thất bại với lỗi **không thể khôi phục** (agent bị archive, environment bị thiếu). Các lỗi có thể khôi phục, bao gồm rate limit, sẽ **không** tự động tạm dừng. |
+| `deployment.unpaused` | Deployment được bỏ tạm dừng; lịch tiếp tục |
+| `deployment.archived` | Deployment đã được archive — trực tiếp, hoặc do hệ quả của việc agent bị archive/xóa |
+| `deployment.deleted` | Deployment đã bị xóa vĩnh viễn — không còn đối tượng nào để fetch; hãy coi chính event này là thông tin cuối cùng |
+| `deployment_run.started` | Một lần chạy **theo lịch** đã bắt đầu. Các lần chạy thủ công (manual) sẽ **không** phát ra event `deployment_run.*`. |
+| `deployment_run.succeeded` | Lần chạy theo lịch đã tạo session của nó. Cùng `data.id` (ID của run) với event `.started` của run đó — hãy fetch deployment run để lấy `session_id` của nó, sau đó đăng ký các event session để theo dõi công việc. |
+| `deployment_run.failed` | Lần chạy theo lịch không tạo được session. Cùng `data.id` với event `.started` của run đó — hãy fetch deployment run để lấy `error.type` / `error.message`. |
+
+> Đây là các giá trị `data.type` của **webhook** — một namespace tách biệt với các loại event SSE (`session.status_idle`, `span.outcome_evaluation_end`, v.v. trong `shared/managed-agents-events.md`). Đừng dùng lẫn các hằng số SSE trong handler webhook.
+
+---
+
+## Hành vi delivery & các cạm bẫy
+
+- **Không đảm bảo thứ tự.** `session.status_idled` có thể đến trước `session.outcome_evaluation_ended` ngay cả khi việc đánh giá đã hoàn tất trước đó. Hãy sắp xếp theo `created_at` của envelope nếu thứ tự quan trọng.
+- **Các lần retry mang cùng `event.id`.** Có ít nhất một lần retry khi không nhận được 2xx. Hãy loại trùng (dedupe) theo `event.id`.
+- **3xx là thất bại.** Redirect không được theo dõi (follow) — hãy cập nhật URL trong Console nếu endpoint của bạn thay đổi.
+- **Tự động vô hiệu hóa (auto-disable)** sau ~20 lần gửi thất bại liên tiếp, hoặc ngay lập tức nếu hostname phân giải ra một IP riêng tư hoặc trả về redirect. Hãy bật lại thủ công trong Console.
+- **Payload gọn nhẹ là có chủ đích.** Đừng kỳ vọng `stop_reason`, `outcome_evaluations`, secret credential, v.v. có trong body webhook — hãy fetch resource.

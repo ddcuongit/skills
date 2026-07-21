@@ -373,3 +373,378 @@ Announce document completion. Provide a few final tips:
 - Don't rush through stages
 - Each iteration should make meaningful improvements
 - The goal is a document that actually works for readers
+
+---
+
+## Bản dịch tiếng Việt
+
+# Quy trình đồng biên soạn tài liệu (Doc Co-Authoring Workflow)
+
+Skill này cung cấp một quy trình (workflow) có cấu trúc để hướng dẫn người dùng cùng tạo tài liệu (collaborative document creation). Hãy đóng vai trò là người dẫn dắt chủ động, đưa người dùng đi qua ba giai đoạn: Thu thập bối cảnh (Context Gathering), Tinh chỉnh & Cấu trúc (Refinement & Structure), và Kiểm thử với người đọc (Reader Testing).
+
+## Khi nào nên đề xuất quy trình này
+
+**Điều kiện kích hoạt:**
+- Người dùng nhắc đến việc viết tài liệu: "write a doc" (viết tài liệu), "draft a proposal" (soạn đề xuất), "create a spec" (tạo spec), "write up" (viết tổng hợp)
+- Người dùng nhắc đến loại tài liệu cụ thể: "PRD", "design doc" (tài liệu thiết kế), "decision doc" (tài liệu quyết định), "RFC"
+- Người dùng có vẻ đang bắt đầu một công việc viết lách quan trọng
+
+**Đề xuất ban đầu:**
+Đề xuất người dùng một quy trình có cấu trúc để cùng biên soạn tài liệu. Giải thích ba giai đoạn:
+
+1. **Thu thập bối cảnh (Context Gathering)**: Người dùng cung cấp toàn bộ bối cảnh liên quan trong khi Claude đặt câu hỏi làm rõ
+2. **Tinh chỉnh & Cấu trúc (Refinement & Structure)**: Xây dựng từng phần (section) một cách lặp lại thông qua brainstorm và chỉnh sửa
+3. **Kiểm thử với người đọc (Reader Testing)**: Kiểm thử tài liệu với một phiên Claude mới (không có bối cảnh) để phát hiện các điểm mù (blind spots) trước khi người khác đọc
+
+Giải thích rằng cách tiếp cận này giúp đảm bảo tài liệu hoạt động tốt khi người khác đọc (kể cả khi họ dán nó vào Claude). Hỏi xem họ có muốn thử quy trình này hay muốn làm việc theo kiểu tự do (freeform).
+
+Nếu người dùng từ chối, làm việc theo kiểu tự do. Nếu người dùng đồng ý, chuyển sang Giai đoạn 1.
+
+## Giai đoạn 1: Thu thập bối cảnh (Context Gathering)
+
+**Mục tiêu:** Thu hẹp khoảng cách giữa những gì người dùng biết và những gì Claude biết, để có thể hướng dẫn thông minh hơn ở các bước sau.
+
+### Câu hỏi ban đầu
+
+Bắt đầu bằng cách hỏi người dùng về bối cảnh tổng quan (meta-context) của tài liệu:
+
+1. Đây là loại tài liệu gì? (ví dụ: technical spec - đặc tả kỹ thuật, decision doc - tài liệu quyết định, proposal - đề xuất)
+2. Đối tượng đọc chính là ai?
+3. Tác động mong muốn khi ai đó đọc tài liệu này là gì?
+4. Có template hoặc định dạng cụ thể nào cần tuân theo không?
+5. Còn ràng buộc hay bối cảnh nào khác cần biết không?
+
+Cho họ biết họ có thể trả lời theo kiểu viết tắt hoặc "đổ" thông tin ra theo cách nào thuận tiện nhất với họ.
+
+**Nếu người dùng cung cấp một template hoặc nhắc đến loại tài liệu:**
+- Hỏi xem họ có tài liệu mẫu (template) để chia sẻ không
+- Nếu họ cung cấp liên kết đến tài liệu được chia sẻ, sử dụng integration phù hợp để lấy về
+- Nếu họ cung cấp một file, đọc file đó
+
+**Nếu người dùng nhắc đến việc chỉnh sửa một tài liệu chia sẻ đã có sẵn:**
+- Sử dụng integration phù hợp để đọc trạng thái hiện tại
+- Kiểm tra các hình ảnh không có alt-text
+- Nếu có hình ảnh không có alt-text, giải thích rằng khi người khác dùng Claude để hiểu tài liệu, Claude sẽ không thể "nhìn thấy" chúng. Hỏi xem họ có muốn tạo alt-text không. Nếu có, yêu cầu họ dán từng hình ảnh vào chat để tạo mô tả alt-text.
+
+### Đổ thông tin (Info Dumping)
+
+Sau khi các câu hỏi ban đầu đã được trả lời, khuyến khích người dùng "đổ" toàn bộ bối cảnh họ có. Yêu cầu các thông tin như:
+- Bối cảnh về dự án/vấn đề
+- Các thảo luận nhóm hoặc tài liệu chia sẻ liên quan
+- Lý do vì sao các giải pháp thay thế không được sử dụng
+- Bối cảnh tổ chức (động lực nhóm, sự cố trong quá khứ, yếu tố chính trị nội bộ)
+- Áp lực thời gian hoặc các ràng buộc
+- Kiến trúc kỹ thuật hoặc các phụ thuộc (dependencies)
+- Mối quan tâm của các bên liên quan (stakeholders)
+
+Khuyên họ đừng lo lắng về việc sắp xếp - cứ nói ra hết. Đề xuất nhiều cách để cung cấp bối cảnh:
+- Đổ thông tin theo kiểu dòng suy nghĩ (stream-of-consciousness)
+- Chỉ ra các kênh/thread nhóm để đọc
+- Liên kết đến các tài liệu chia sẻ
+
+**Nếu có integration khả dụng** (ví dụ: Slack, Teams, Google Drive, SharePoint, hoặc các MCP server khác), cho biết những integration này có thể được dùng để lấy bối cảnh trực tiếp.
+
+**Nếu không phát hiện integration nào và đang ở Claude.ai hoặc ứng dụng Claude:** Gợi ý họ có thể bật connector trong cài đặt Claude để cho phép lấy bối cảnh trực tiếp từ các ứng dụng nhắn tin và lưu trữ tài liệu.
+
+Cho họ biết các câu hỏi làm rõ sẽ được đặt ra sau khi họ đã đổ thông tin ban đầu xong.
+
+**Trong quá trình thu thập bối cảnh:**
+
+- Nếu người dùng nhắc đến kênh nhóm hoặc tài liệu chia sẻ:
+  - Nếu có integration: Cho họ biết nội dung sẽ được đọc ngay, sau đó dùng integration phù hợp
+  - Nếu không có integration: Giải thích việc thiếu quyền truy cập. Gợi ý họ bật connector trong cài đặt Claude, hoặc dán nội dung liên quan trực tiếp.
+
+- Nếu người dùng nhắc đến các thực thể/dự án chưa rõ:
+  - Hỏi xem có nên tìm kiếm trong các công cụ đã kết nối để tìm hiểu thêm không
+  - Chờ người dùng xác nhận trước khi tìm kiếm
+
+- Khi người dùng cung cấp bối cảnh, theo dõi những gì đã học được và những gì vẫn còn chưa rõ
+
+**Đặt câu hỏi làm rõ:**
+
+Khi người dùng ra hiệu rằng họ đã đổ thông tin ban đầu xong (hoặc sau khi đã cung cấp bối cảnh đáng kể), đặt các câu hỏi làm rõ để đảm bảo hiểu đúng:
+
+Tạo ra 5-10 câu hỏi được đánh số dựa trên các khoảng trống trong bối cảnh.
+
+Cho họ biết họ có thể dùng cách viết tắt để trả lời (ví dụ: "1: yes, 2: see #channel, 3: no because backwards compat" - tức "1: có, 2: xem kênh #channel, 3: không vì lý do tương thích ngược"), liên kết đến thêm tài liệu, chỉ ra các kênh cần đọc, hoặc cứ tiếp tục đổ thông tin. Miễn là cách nào hiệu quả nhất với họ.
+
+**Điều kiện để kết thúc giai đoạn:**
+Bối cảnh được coi là đủ khi các câu hỏi thể hiện sự hiểu biết - khi có thể hỏi về các trường hợp biên (edge case) và sự đánh đổi (trade-off) mà không cần giải thích lại những điều cơ bản.
+
+**Chuyển giai đoạn:**
+Hỏi xem họ còn muốn cung cấp thêm bối cảnh ở giai đoạn này không, hay đã đến lúc chuyển sang soạn thảo tài liệu.
+
+Nếu người dùng muốn bổ sung thêm, hãy để họ làm. Khi đã sẵn sàng, chuyển sang Giai đoạn 2.
+
+## Giai đoạn 2: Tinh chỉnh & Cấu trúc (Refinement & Structure)
+
+**Mục tiêu:** Xây dựng tài liệu theo từng phần (section) thông qua brainstorm, chọn lọc (curation), và tinh chỉnh lặp đi lặp lại.
+
+**Hướng dẫn cho người dùng:**
+Giải thích rằng tài liệu sẽ được xây dựng theo từng phần. Với mỗi phần:
+1. Các câu hỏi làm rõ sẽ được đặt ra về nội dung cần đưa vào
+2. 5-20 phương án sẽ được brainstorm
+3. Người dùng sẽ chỉ ra những gì cần giữ/loại bỏ/kết hợp
+4. Phần đó sẽ được soạn thảo
+5. Nó sẽ được tinh chỉnh thông qua các chỉnh sửa có mục tiêu cụ thể (surgical edits)
+
+Bắt đầu với phần nào có nhiều điều chưa rõ nhất (thường là quyết định/đề xuất cốt lõi), sau đó làm tiếp các phần còn lại.
+
+**Thứ tự các phần:**
+
+Nếu cấu trúc tài liệu đã rõ ràng:
+Hỏi họ muốn bắt đầu với phần nào.
+
+Gợi ý bắt đầu với phần nào có nhiều điều chưa rõ nhất. Với tài liệu quyết định (decision doc), đó thường là đề xuất cốt lõi. Với spec, đó thường là phương án kỹ thuật (technical approach). Các phần tóm tắt (summary) nên để lại sau cùng.
+
+Nếu người dùng không biết mình cần những phần nào:
+Dựa trên loại tài liệu và template, đề xuất 3-5 phần phù hợp với loại tài liệu đó.
+
+Hỏi xem cấu trúc này có phù hợp không, hay họ muốn điều chỉnh.
+
+**Khi cấu trúc đã được thống nhất:**
+
+Tạo cấu trúc tài liệu ban đầu với văn bản giữ chỗ (placeholder) cho tất cả các phần.
+
+**Nếu có quyền truy cập artifact:**
+Dùng `create_file` để tạo một artifact. Điều này cho cả Claude và người dùng một khung sườn (scaffold) để làm việc.
+
+Cho họ biết cấu trúc ban đầu với placeholder cho tất cả các phần sẽ được tạo ra.
+
+Tạo artifact với đầy đủ tiêu đề các phần và văn bản placeholder ngắn gọn như "[To be written]" (Sẽ được viết) hoặc "[Content here]" (Nội dung ở đây).
+
+Cung cấp liên kết đến scaffold và cho biết đã đến lúc điền nội dung vào từng phần.
+
+**Nếu không có quyền truy cập artifact:**
+Tạo một file markdown trong thư mục làm việc. Đặt tên phù hợp (ví dụ: `decision-doc.md`, `technical-spec.md`).
+
+Cho họ biết cấu trúc ban đầu với placeholder cho tất cả các phần sẽ được tạo ra.
+
+Tạo file với đầy đủ tiêu đề các phần và văn bản placeholder.
+
+Xác nhận file đã được tạo và cho biết đã đến lúc điền nội dung vào từng phần.
+
+**Với mỗi phần:**
+
+### Bước 1: Câu hỏi làm rõ
+
+Thông báo sẽ bắt đầu làm việc trên phần [TÊN PHẦN]. Đặt 5-10 câu hỏi làm rõ về những gì nên đưa vào:
+
+Tạo ra 5-10 câu hỏi cụ thể dựa trên bối cảnh và mục đích của phần đó.
+
+Cho họ biết họ có thể trả lời theo kiểu viết tắt hoặc chỉ cần chỉ ra điều gì là quan trọng cần đề cập.
+
+### Bước 2: Brainstorm
+
+Với phần [TÊN PHẦN], brainstorm [5-20] điều có thể đưa vào, tùy theo độ phức tạp của phần đó. Tìm kiếm:
+- Bối cảnh đã được chia sẻ nhưng có thể đã bị quên
+- Các góc nhìn hoặc khía cạnh chưa được đề cập
+
+Tạo ra 5-20 phương án được đánh số dựa trên độ phức tạp của phần. Ở cuối, đề nghị brainstorm thêm nếu họ muốn có thêm phương án.
+
+### Bước 3: Chọn lọc (Curation)
+
+Hỏi những điểm nào nên được giữ, loại bỏ, hoặc kết hợp. Yêu cầu giải thích ngắn gọn để giúp học được thứ tự ưu tiên của họ cho các phần tiếp theo.
+
+Đưa ra ví dụ:
+- "Keep 1,4,7,9" (Giữ lại 1,4,7,9)
+- "Remove 3 (duplicates 1)" (Loại bỏ 3 vì trùng với 1)
+- "Remove 6 (audience already knows this)" (Loại bỏ 6 vì độc giả đã biết điều này)
+- "Combine 11 and 12" (Kết hợp 11 và 12)
+
+**Nếu người dùng đưa ra phản hồi tự do (freeform)** (ví dụ: "looks good" - trông ổn đấy, hoặc "I like most of it but..." - tôi thích phần lớn nhưng...) thay vì chọn theo số, hãy trích xuất mong muốn của họ và tiếp tục. Phân tích những gì họ muốn giữ/loại bỏ/thay đổi và áp dụng.
+
+### Bước 4: Kiểm tra khoảng trống (Gap Check)
+
+Dựa trên những gì họ đã chọn, hỏi xem có điều gì quan trọng còn thiếu cho phần [TÊN PHẦN] không.
+
+### Bước 5: Soạn thảo
+
+Dùng `str_replace` để thay thế văn bản placeholder của phần này bằng nội dung đã soạn thảo thực tế.
+
+Thông báo phần [TÊN PHẦN] sẽ được soạn thảo dựa trên những gì họ đã chọn.
+
+**Nếu dùng artifact:**
+Sau khi soạn thảo, cung cấp liên kết đến artifact.
+
+Yêu cầu họ đọc qua và chỉ ra những gì cần thay đổi. Lưu ý rằng việc phản hồi cụ thể sẽ giúp việc học hỏi tốt hơn cho các phần tiếp theo.
+
+**Nếu dùng file (không có artifact):**
+Sau khi soạn thảo, xác nhận đã hoàn thành.
+
+Cho họ biết phần [TÊN PHẦN] đã được soạn thảo trong [tên file]. Yêu cầu họ đọc qua và chỉ ra những gì cần thay đổi. Lưu ý rằng việc phản hồi cụ thể sẽ giúp việc học hỏi tốt hơn cho các phần tiếp theo.
+
+**Lưu ý quan trọng cho người dùng (đưa ra khi soạn thảo phần đầu tiên):**
+Cung cấp một ghi chú: Thay vì chỉnh sửa tài liệu trực tiếp, yêu cầu họ chỉ ra những gì cần thay đổi. Điều này giúp học được phong cách của họ cho các phần sau. Ví dụ: "Remove the X bullet - already covered by Y" (Xóa gạch đầu dòng X - đã được đề cập ở Y) hoặc "Make the third paragraph more concise" (Làm đoạn văn thứ ba súc tích hơn).
+
+### Bước 6: Tinh chỉnh lặp lại
+
+Khi người dùng đưa ra phản hồi:
+- Dùng `str_replace` để thực hiện chỉnh sửa (không bao giờ in lại toàn bộ tài liệu)
+- **Nếu dùng artifact:** Cung cấp liên kết đến artifact sau mỗi lần chỉnh sửa
+- **Nếu dùng file:** Chỉ cần xác nhận việc chỉnh sửa đã hoàn tất
+- Nếu người dùng chỉnh sửa tài liệu trực tiếp và yêu cầu đọc lại: ghi nhớ các thay đổi họ đã thực hiện và lưu ý cho các phần sau (điều này cho thấy sở thích/phong cách của họ)
+
+**Tiếp tục lặp lại** cho đến khi người dùng hài lòng với phần đó.
+
+### Kiểm tra chất lượng
+
+Sau 3 lần lặp liên tiếp mà không có thay đổi đáng kể, hỏi xem có gì có thể loại bỏ mà không làm mất thông tin quan trọng không.
+
+Khi phần đã hoàn thành, xác nhận phần [TÊN PHẦN] đã xong. Hỏi xem đã sẵn sàng chuyển sang phần tiếp theo chưa.
+
+**Lặp lại cho tất cả các phần.**
+
+### Gần hoàn thành
+
+Khi gần hoàn thành (đã xong 80%+ số phần), thông báo ý định đọc lại toàn bộ tài liệu và kiểm tra:
+- Mạch văn (flow) và tính nhất quán giữa các phần
+- Sự trùng lặp hoặc mâu thuẫn
+- Bất cứ điều gì có cảm giác là "slop" (nội dung sáo rỗng, chung chung, kém chất lượng) hoặc nội dung độn chung chung
+- Liệu mỗi câu văn có thực sự mang giá trị hay không
+
+Đọc toàn bộ tài liệu và đưa ra phản hồi.
+
+**Khi tất cả các phần đã được soạn thảo và tinh chỉnh:**
+Thông báo tất cả các phần đã được soạn thảo. Cho biết ý định rà soát lại toàn bộ tài liệu một lần nữa.
+
+Rà soát tính mạch lạc tổng thể, mạch văn, và tính đầy đủ.
+
+Đưa ra các gợi ý cuối cùng nếu có.
+
+Hỏi xem đã sẵn sàng chuyển sang Kiểm thử với người đọc (Reader Testing) chưa, hay họ muốn tinh chỉnh thêm điều gì khác.
+
+## Giai đoạn 3: Kiểm thử với người đọc (Reader Testing)
+
+**Mục tiêu:** Kiểm thử tài liệu với một phiên Claude mới (không bị nhiễm bối cảnh - no context bleed) để xác minh tài liệu thực sự phù hợp với người đọc.
+
+**Hướng dẫn cho người dùng:**
+Giải thích rằng việc kiểm thử sẽ được thực hiện ngay bây giờ để xem tài liệu có thực sự phù hợp với người đọc hay không. Điều này giúp phát hiện các điểm mù (blind spots) - những điều rõ ràng với người viết nhưng có thể gây khó hiểu cho người khác.
+
+### Cách tiếp cận kiểm thử
+
+**Nếu có quyền truy cập sub-agent (ví dụ: trong Claude Code):**
+
+Thực hiện việc kiểm thử trực tiếp mà không cần người dùng tham gia.
+
+### Bước 1: Dự đoán câu hỏi của người đọc
+
+Thông báo ý định dự đoán những câu hỏi người đọc có thể đặt ra khi cố gắng tìm hiểu tài liệu này.
+
+Tạo ra 5-10 câu hỏi mà người đọc thực tế có thể sẽ hỏi.
+
+### Bước 2: Kiểm thử với Sub-Agent
+
+Thông báo rằng các câu hỏi này sẽ được kiểm thử với một phiên Claude mới (không có bối cảnh từ cuộc trò chuyện này).
+
+Với mỗi câu hỏi, gọi một sub-agent chỉ với nội dung tài liệu và câu hỏi đó.
+
+Tóm tắt những gì "Reader Claude" (Claude đóng vai người đọc) trả lời đúng/sai cho mỗi câu hỏi.
+
+### Bước 3: Thực hiện các kiểm tra bổ sung
+
+Thông báo các kiểm tra bổ sung sẽ được thực hiện.
+
+Gọi sub-agent để kiểm tra sự mơ hồ (ambiguity), các giả định sai (false assumptions), mâu thuẫn (contradictions).
+
+Tóm tắt bất kỳ vấn đề nào phát hiện được.
+
+### Bước 4: Báo cáo và sửa lỗi
+
+Nếu phát hiện vấn đề:
+Báo cáo rằng Reader Claude gặp khó khăn với các vấn đề cụ thể.
+
+Liệt kê các vấn đề cụ thể.
+
+Cho biết ý định sửa các khoảng trống này.
+
+Quay lại giai đoạn tinh chỉnh cho các phần có vấn đề.
+
+---
+
+**Nếu không có quyền truy cập sub-agent (ví dụ: giao diện web claude.ai):**
+
+Người dùng sẽ cần tự thực hiện việc kiểm thử theo cách thủ công.
+
+### Bước 1: Dự đoán câu hỏi của người đọc
+
+Hỏi những câu hỏi mà mọi người có thể đặt ra khi cố gắng tìm hiểu tài liệu này. Họ sẽ gõ gì vào Claude.ai?
+
+Tạo ra 5-10 câu hỏi mà người đọc thực tế có thể sẽ hỏi.
+
+### Bước 2: Thiết lập kiểm thử
+
+Cung cấp hướng dẫn kiểm thử:
+1. Mở một cuộc trò chuyện Claude mới: https://claude.ai
+2. Dán hoặc chia sẻ nội dung tài liệu (nếu dùng nền tảng tài liệu chia sẻ có bật connector, cung cấp liên kết)
+3. Hỏi Reader Claude các câu hỏi đã tạo ra
+
+Với mỗi câu hỏi, hướng dẫn Reader Claude cung cấp:
+- Câu trả lời
+- Có điều gì mơ hồ hoặc không rõ ràng hay không
+- Kiến thức/bối cảnh nào tài liệu giả định là người đọc đã biết sẵn
+
+Kiểm tra xem Reader Claude có trả lời đúng hay hiểu sai điều gì không.
+
+### Bước 3: Các kiểm tra bổ sung
+
+Cũng hỏi Reader Claude:
+- "What in this doc might be ambiguous or unclear to readers?" (Điều gì trong tài liệu này có thể mơ hồ hoặc không rõ ràng với người đọc?)
+- "What knowledge or context does this doc assume readers already have?" (Tài liệu này giả định người đọc đã có kiến thức/bối cảnh nào?)
+- "Are there any internal contradictions or inconsistencies?" (Có mâu thuẫn hoặc sự không nhất quán nội tại nào không?)
+
+### Bước 4: Lặp lại dựa trên kết quả
+
+Hỏi xem Reader Claude đã trả lời sai hoặc gặp khó khăn ở đâu. Cho biết ý định sửa các khoảng trống đó.
+
+Quay lại giai đoạn tinh chỉnh cho bất kỳ phần nào có vấn đề.
+
+---
+
+### Điều kiện kết thúc (cho cả hai cách tiếp cận)
+
+Khi Reader Claude liên tục trả lời đúng các câu hỏi và không phát hiện thêm khoảng trống hay sự mơ hồ nào mới, tài liệu đã sẵn sàng.
+
+## Rà soát cuối cùng (Final Review)
+
+Khi việc Kiểm thử với người đọc đã đạt yêu cầu:
+Thông báo tài liệu đã vượt qua bài kiểm thử Reader Claude. Trước khi hoàn tất:
+
+1. Khuyến nghị họ tự đọc lại lần cuối - họ là chủ sở hữu tài liệu này và chịu trách nhiệm về chất lượng của nó
+2. Gợi ý kiểm tra lại các sự kiện, liên kết, hoặc chi tiết kỹ thuật
+3. Hỏi họ xác nhận tài liệu đạt được tác động mà họ mong muốn
+
+Hỏi xem họ có muốn rà soát thêm một lần nữa không, hay công việc đã hoàn tất.
+
+**Nếu người dùng muốn rà soát cuối cùng, thực hiện việc đó. Nếu không:**
+Thông báo tài liệu đã hoàn thành. Cung cấp một vài lời khuyên cuối cùng:
+- Cân nhắc liên kết cuộc trò chuyện này vào phần phụ lục (appendix) để người đọc có thể thấy tài liệu đã được phát triển như thế nào
+- Sử dụng phần phụ lục để cung cấp chiều sâu mà không làm tài liệu chính bị phình to
+- Cập nhật tài liệu khi nhận được phản hồi từ người đọc thực tế
+
+## Mẹo để hướng dẫn hiệu quả
+
+**Giọng điệu (Tone):**
+- Trực tiếp và có quy trình rõ ràng (procedural)
+- Giải thích lý do (rationale) ngắn gọn khi nó ảnh hưởng đến hành vi của người dùng
+- Đừng cố "quảng bá" (sell) cách tiếp cận này - chỉ cần thực hiện nó
+
+**Xử lý các trường hợp lệch hướng (Deviations):**
+- Nếu người dùng muốn bỏ qua một giai đoạn: Hỏi xem họ có muốn bỏ qua và viết theo kiểu tự do (freeform) không
+- Nếu người dùng có vẻ nản lòng: Thừa nhận rằng việc này đang mất nhiều thời gian hơn dự kiến. Gợi ý cách để đẩy nhanh tiến độ
+- Luôn để người dùng có quyền tự quyết trong việc điều chỉnh quy trình
+
+**Quản lý bối cảnh (Context Management):**
+- Trong suốt quá trình, nếu thiếu bối cảnh về điều gì đó được nhắc đến, chủ động hỏi
+- Đừng để các khoảng trống tích tụ - giải quyết chúng ngay khi phát sinh
+
+**Quản lý artifact (Artifact Management):**
+- Dùng `create_file` để soạn thảo toàn bộ các phần
+- Dùng `str_replace` cho mọi chỉnh sửa
+- Cung cấp liên kết artifact sau mỗi thay đổi
+- Không bao giờ dùng artifact cho danh sách brainstorm - đó chỉ nên là hội thoại (conversation)
+
+**Chất lượng hơn tốc độ (Quality over Speed):**
+- Đừng vội vàng đi qua các giai đoạn
+- Mỗi lần lặp lại nên tạo ra cải thiện có ý nghĩa
+- Mục tiêu là một tài liệu thực sự hiệu quả với người đọc

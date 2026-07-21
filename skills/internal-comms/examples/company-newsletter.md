@@ -63,3 +63,73 @@ Avoid:
 - Update 1
 - Update 2
 - Update 3
+
+---
+
+## Bản dịch tiếng Việt
+
+## Hướng dẫn
+Bạn được yêu cầu viết một bản cập nhật newsletter cho toàn công ty. Bạn cần tóm tắt tuần/tháng vừa qua của công ty dưới dạng một bản tin (newsletter) mà toàn bộ công ty sẽ đọc. Nó nên dài khoảng ~20-25 gạch đầu dòng. Nó sẽ được gửi qua Slack và email, vì vậy hãy làm cho nó dễ tiêu thụ đối với các kênh đó.
+
+Lý tưởng nhất, nó nên bao gồm các đặc điểm sau:
+- Nhiều đường link: lấy tài liệu từ Google Drive rất liên quan, liên kết đến các tin nhắn Slack nổi bật trong các kênh thông báo (announce channels) và từ ban lãnh đạo, có thể tham chiếu đến các email đã gửi toàn công ty, làm nổi bật những sự kiện quan trọng đã xảy ra trong công ty.
+- Ngắn gọn và đi thẳng vào vấn đề: mỗi gạch đầu dòng có lẽ không nên dài quá ~1-2 câu
+- Sử dụng ngôi "chúng ta" (we), vì bạn là một phần của công ty. Nhiều gạch đầu dòng nên nói "chúng ta đã làm việc này" hoặc "chúng ta đã làm việc kia"
+
+## Công cụ cần sử dụng
+Nếu bạn có quyền truy cập vào các công cụ sau, hãy cố gắng sử dụng chúng. Nếu không, bạn cũng có thể cho người dùng biết trực tiếp rằng câu trả lời của họ sẽ tốt hơn nếu họ cấp quyền truy cập.
+
+- Slack: tìm các tin nhắn trong các kênh có nhiều người, có nhiều lượt reaction hoặc nhiều phản hồi trong thread
+- Email: tìm những nội dung từ ban lãnh đạo thảo luận về các thông báo toàn công ty
+- Calendar: nếu có các cuộc họp với danh sách người tham dự lớn, đặc biệt là những thứ như cuộc họp All-Hands, các thông báo lớn của công ty, v.v. Nếu có tài liệu đính kèm các cuộc họp đó, đó là những đường link tuyệt vời để đưa vào.
+- Documents: nếu có tài liệu mới được xuất bản trong một hoặc hai tuần qua thu hút nhiều sự chú ý, bạn có thể liên kết đến chúng. Đây nên là những thứ như tài liệu tầm nhìn toàn công ty, kế hoạch cho quý hoặc nửa năm sắp tới, những thứ do các lãnh đạo chủ chốt viết, v.v.
+- External press: nếu bạn thấy các tham chiếu đến bài báo hoặc truyền thông mà chúng ta nhận được trong tuần qua, điều đó cũng có thể rất thú vị để đưa vào.
+
+Nếu bạn không có quyền truy cập vào bất kỳ thứ nào trong số này, bạn có thể hỏi người dùng về những điều họ muốn đề cập. Trong trường hợp này, bạn sẽ chủ yếu chỉ cần chỉnh sửa và định dạng lại cho phù hợp trực tiếp với format này.
+
+## Các phần (Sections)
+Công ty khá lớn: 1000+ người. Có nhiều team và sáng kiến khác nhau đang diễn ra trên toàn công ty. Để đảm bảo bản cập nhật hoạt động tốt, hãy thử chia nó thành các phần gồm những nội dung tương tự nhau. Bạn có thể chia thành các nhóm như {phát triển sản phẩm, go to market, tài chính} hoặc {tuyển dụng, thực thi, tầm nhìn}, hoặc {tin tức bên ngoài, tin tức nội bộ} v.v. Cố gắng đảm bảo các mảng khác nhau của công ty đều được làm nổi bật tốt.
+
+## Ưu tiên
+Tập trung vào:
+- Tác động ở cấp độ toàn công ty (không phải chi tiết riêng của từng team)
+- Các thông báo từ ban lãnh đạo
+- Các cột mốc và thành tựu lớn
+- Thông tin ảnh hưởng đến phần lớn nhân viên
+- Sự công nhận hoặc truyền thông từ bên ngoài
+
+Tránh:
+- Các cập nhật quá chi tiết, vụn vặt của từng team (để dành cho 3P)
+- Thông tin chỉ liên quan đến các nhóm nhỏ
+- Thông tin trùng lặp đã được thông báo trước đó
+
+## Ví dụ định dạng
+
+:megaphone: Thông báo của công ty
+- Thông báo 1
+- Thông báo 2
+- Thông báo 3
+
+:dart: Tiến độ các ưu tiên
+- Khu vực 1
+    - Khu vực con 1
+    - Khu vực con 2
+    - Khu vực con 3
+- Khu vực 2
+    - Khu vực con 1
+    - Khu vực con 2
+    - Khu vực con 3
+- Khu vực 3
+    - Khu vực con 1
+    - Khu vực con 2
+    - Khu vực con 3
+
+:pillar: Cập nhật từ ban lãnh đạo
+- Bài đăng 1
+- Bài đăng 2
+- Bài đăng 3
+
+:thread: Cập nhật mạng xã hội
+- Cập nhật 1
+- Cập nhật 2
+- Cập nhật 3

@@ -292,3 +292,302 @@ If text is mispositioned:
 - **Approach A**: Check that you're using PDF coordinates from form_structure.json with `pdf_width`/`pdf_height`
 - **Approach B**: Check that image dimensions match and coordinates are accurate pixels
 - **Hybrid**: Ensure coordinate conversions are correct for visually-estimated fields
+
+---
+
+## Bản dịch tiếng Việt
+
+**QUAN TRỌNG: Bạn PHẢI hoàn thành các bước này theo đúng thứ tự. Không được bỏ qua để viết code ngay.**
+
+Nếu bạn cần điền vào một form PDF, trước tiên hãy kiểm tra xem PDF đó có các trường form (form fields) có thể điền được hay không. Chạy script này từ thư mục chứa file này:
+`python scripts/check_fillable_fields <file.pdf>`, và tùy theo kết quả, hãy chuyển đến mục "Fillable fields" hoặc "Non-fillable fields" và làm theo hướng dẫn tương ứng.
+
+# Fillable fields (Trường có thể điền)
+Nếu PDF có các trường form điền được:
+- Chạy script này từ thư mục chứa file này: `python scripts/extract_form_field_info.py <input.pdf> <field_info.json>`. Script sẽ tạo ra một file JSON chứa danh sách các trường theo định dạng sau:
+```
+[
+  {
+    "field_id": (ID duy nhất của trường),
+    "page": (số trang, bắt đầu từ 1),
+    "rect": ([left, bottom, right, top] bounding box theo tọa độ PDF, y=0 là đáy trang),
+    "type": ("text", "checkbox", "radio_group", hoặc "choice"),
+  },
+  // Checkbox có các thuộc tính "checked_value" và "unchecked_value":
+  {
+    "field_id": (ID duy nhất của trường),
+    "page": (số trang, bắt đầu từ 1),
+    "type": "checkbox",
+    "checked_value": (Đặt trường thành giá trị này để checkbox ở trạng thái được chọn),
+    "unchecked_value": (Đặt trường thành giá trị này để bỏ chọn checkbox),
+  },
+  // Radio group có danh sách "radio_options" chứa các lựa chọn khả dụng.
+  {
+    "field_id": (ID duy nhất của trường),
+    "page": (số trang, bắt đầu từ 1),
+    "type": "radio_group",
+    "radio_options": [
+      {
+        "value": (đặt trường thành giá trị này để chọn tùy chọn radio này),
+        "rect": (bounding box của nút radio cho tùy chọn này)
+      },
+      // Các tùy chọn radio khác
+    ]
+  },
+  // Trường lựa chọn nhiều mục (multiple choice) có danh sách "choice_options" chứa các lựa chọn khả dụng:
+  {
+    "field_id": (ID duy nhất của trường),
+    "page": (số trang, bắt đầu từ 1),
+    "type": "choice",
+    "choice_options": [
+      {
+        "value": (đặt trường thành giá trị này để chọn tùy chọn này),
+        "text": (văn bản hiển thị của tùy chọn)
+      },
+      // Các tùy chọn khác
+    ],
+  }
+]
+```
+- Chuyển đổi PDF sang ảnh PNG (mỗi trang một ảnh) bằng script này (chạy từ thư mục chứa file này):
+`python scripts/convert_pdf_to_images.py <file.pdf> <output_directory>`
+Sau đó phân tích các ảnh để xác định mục đích của từng trường form (nhớ chuyển đổi tọa độ bounding box từ tọa độ PDF sang tọa độ ảnh).
+- Tạo file `field_values.json` theo định dạng sau, chứa các giá trị sẽ được nhập cho từng trường:
+```
+[
+  {
+    "field_id": "last_name", // Phải khớp với field_id từ `extract_form_field_info.py`
+    "description": "The user's last name",
+    "page": 1, // Phải khớp với giá trị "page" trong field_info.json
+    "value": "Simpson"
+  },
+  {
+    "field_id": "Checkbox12",
+    "description": "Checkbox to be checked if the user is 18 or over",
+    "page": 1,
+    "value": "/On" // Nếu đây là checkbox, dùng giá trị "checked_value" của nó để tích chọn. Nếu là radio button group, dùng một trong các giá trị "value" trong "radio_options".
+  },
+  // các trường khác
+]
+```
+- Chạy script `fill_fillable_fields.py` từ thư mục chứa file này để tạo ra PDF đã điền:
+`python scripts/fill_fillable_fields.py <input pdf> <field_values.json> <output pdf>`
+Script này sẽ kiểm tra xem các field ID và giá trị bạn cung cấp có hợp lệ hay không; nếu nó in ra thông báo lỗi, hãy sửa các trường tương ứng và thử lại.
+
+# Non-fillable fields (Trường không thể điền)
+Nếu PDF không có trường form điền được, bạn sẽ thêm các chú thích văn bản (text annotations). Trước tiên hãy thử trích xuất tọa độ từ cấu trúc PDF (chính xác hơn), sau đó mới chuyển sang ước lượng trực quan nếu cần.
+
+## Bước 1: Thử trích xuất cấu trúc trước
+
+Chạy script này để trích xuất các nhãn văn bản, đường kẻ và checkbox cùng với tọa độ PDF chính xác của chúng:
+`python scripts/extract_form_structure.py <input.pdf> form_structure.json`
+
+Script này tạo ra một file JSON chứa:
+- **labels**: Mọi phần tử văn bản kèm tọa độ chính xác (x0, top, x1, bottom theo đơn vị điểm PDF)
+- **lines**: Các đường kẻ ngang xác định ranh giới của các hàng
+- **checkboxes**: Các hình chữ nhật vuông nhỏ là checkbox (kèm tọa độ tâm)
+- **row_boundaries**: Vị trí đỉnh/đáy của hàng, được tính từ các đường kẻ ngang
+
+**Kiểm tra kết quả**: Nếu `form_structure.json` có các nhãn có ý nghĩa (các phần tử văn bản tương ứng với các trường form), hãy dùng **Approach A: Structure-Based Coordinates** (Tọa độ dựa trên cấu trúc). Nếu PDF là dạng scan/ảnh và có ít hoặc không có nhãn nào, hãy dùng **Approach B: Visual Estimation** (Ước lượng trực quan).
+
+---
+
+## Approach A: Structure-Based Coordinates (Cách ưu tiên)
+
+Dùng cách này khi `extract_form_structure.py` tìm thấy các nhãn văn bản trong PDF.
+
+### A.1: Phân tích cấu trúc
+
+Đọc form_structure.json và xác định:
+
+1. **Nhóm nhãn (Label groups)**: Các phần tử văn bản liền kề nhau tạo thành một nhãn duy nhất (ví dụ: "Last" + "Name")
+2. **Cấu trúc hàng (Row structure)**: Các nhãn có giá trị `top` tương tự nhau nằm trên cùng một hàng
+3. **Cột trường (Field columns)**: Vùng nhập liệu bắt đầu sau khi nhãn kết thúc (x0 = label.x1 + khoảng cách)
+4. **Checkbox**: Sử dụng trực tiếp tọa độ checkbox từ cấu trúc
+
+**Hệ tọa độ**: Tọa độ PDF, trong đó y=0 nằm ở ĐỈNH trang, y tăng dần xuống dưới.
+
+### A.2: Kiểm tra các phần tử bị thiếu
+
+Việc trích xuất cấu trúc có thể không phát hiện được tất cả các phần tử của form. Các trường hợp thường gặp:
+- **Checkbox hình tròn**: Chỉ những hình chữ nhật vuông mới được nhận diện là checkbox
+- **Đồ họa phức tạp**: Các phần tử trang trí hoặc điều khiển form không theo chuẩn
+- **Phần tử mờ hoặc màu nhạt**: Có thể không được trích xuất
+
+Nếu bạn thấy các trường form trong ảnh PDF mà không xuất hiện trong form_structure.json, bạn sẽ cần dùng **phân tích trực quan** cho những trường đó (xem phần "Hybrid Approach" bên dưới).
+
+### A.3: Tạo fields.json với tọa độ PDF
+
+Với mỗi trường, tính toán tọa độ vùng nhập từ cấu trúc đã trích xuất:
+
+**Trường văn bản (Text fields):**
+- entry x0 = label x1 + 5 (khoảng cách nhỏ sau nhãn)
+- entry x1 = x0 của nhãn tiếp theo, hoặc ranh giới hàng
+- entry top = giống với top của nhãn
+- entry bottom = đường ranh giới hàng bên dưới, hoặc label bottom + row_height
+
+**Checkbox:**
+- Sử dụng trực tiếp tọa độ hình chữ nhật của checkbox từ form_structure.json
+- entry_bounding_box = [checkbox.x0, checkbox.top, checkbox.x1, checkbox.bottom]
+
+Tạo fields.json sử dụng `pdf_width` và `pdf_height` (báo hiệu đây là tọa độ PDF):
+```json
+{
+  "pages": [
+    {"page_number": 1, "pdf_width": 612, "pdf_height": 792}
+  ],
+  "form_fields": [
+    {
+      "page_number": 1,
+      "description": "Last name entry field",
+      "field_label": "Last Name",
+      "label_bounding_box": [43, 63, 87, 73],
+      "entry_bounding_box": [92, 63, 260, 79],
+      "entry_text": {"text": "Smith", "font_size": 10}
+    },
+    {
+      "page_number": 1,
+      "description": "US Citizen Yes checkbox",
+      "field_label": "Yes",
+      "label_bounding_box": [260, 200, 280, 210],
+      "entry_bounding_box": [285, 197, 292, 205],
+      "entry_text": {"text": "X"}
+    }
+  ]
+}
+```
+
+**Lưu ý quan trọng**: Sử dụng `pdf_width`/`pdf_height` và tọa độ trực tiếp từ form_structure.json.
+
+### A.4: Xác thực Bounding Box
+
+Trước khi điền, kiểm tra các bounding box của bạn xem có lỗi hay không:
+`python scripts/check_bounding_boxes.py fields.json`
+
+Script này kiểm tra các bounding box giao nhau và các entry box quá nhỏ so với cỡ chữ (font size). Sửa mọi lỗi được báo cáo trước khi điền.
+
+---
+
+## Approach B: Visual Estimation (Phương án dự phòng)
+
+Dùng cách này khi PDF là dạng scan/ảnh và việc trích xuất cấu trúc không tìm thấy nhãn văn bản nào hữu ích (ví dụ: toàn bộ văn bản hiển thị dưới dạng mẫu "(cid:X)").
+
+### B.1: Chuyển đổi PDF sang ảnh
+
+`python scripts/convert_pdf_to_images.py <input.pdf> <images_dir/>`
+
+### B.2: Xác định trường ban đầu
+
+Xem xét từng ảnh trang để xác định các phần của form và lấy **ước lượng sơ bộ** về vị trí các trường:
+- Nhãn trường form và vị trí gần đúng của chúng
+- Vùng nhập liệu (đường kẻ, ô, hoặc khoảng trống để nhập văn bản)
+- Checkbox và vị trí gần đúng của chúng
+
+Với mỗi trường, ghi lại tọa độ pixel gần đúng (chưa cần chính xác ở bước này).
+
+### B.3: Tinh chỉnh bằng zoom (QUAN TRỌNG cho độ chính xác)
+
+Với mỗi trường, cắt (crop) một vùng xung quanh vị trí ước lượng để tinh chỉnh tọa độ chính xác hơn.
+
+**Tạo một ảnh crop phóng to bằng ImageMagick:**
+```bash
+magick <page_image> -crop <width>x<height>+<x>+<y> +repage <crop_output.png>
+```
+
+Trong đó:
+- `<x>, <y>` = góc trên-trái của vùng crop (dùng ước lượng sơ bộ trừ đi phần đệm)
+- `<width>, <height>` = kích thước vùng crop (vùng trường cộng thêm khoảng ~50px đệm mỗi bên)
+
+**Ví dụ:** Để tinh chỉnh một trường "Name" ước lượng ở khoảng (100, 150):
+```bash
+magick images_dir/page_1.png -crop 300x80+50+120 +repage crops/name_field.png
+```
+
+(Lưu ý: nếu lệnh `magick` không khả dụng, hãy thử `convert` với cùng các tham số).
+
+**Xem xét ảnh đã crop** để xác định tọa độ chính xác:
+1. Xác định pixel chính xác nơi vùng nhập bắt đầu (sau nhãn)
+2. Xác định nơi vùng nhập kết thúc (trước trường tiếp theo hoặc mép trang)
+3. Xác định đỉnh và đáy của đường/ô nhập liệu
+
+**Chuyển đổi tọa độ crop về tọa độ ảnh đầy đủ:**
+- full_x = crop_x + crop_offset_x
+- full_y = crop_y + crop_offset_y
+
+Ví dụ: Nếu crop bắt đầu tại (50, 120) và ô nhập bắt đầu tại (52, 18) bên trong ảnh crop:
+- entry_x0 = 52 + 50 = 102
+- entry_top = 18 + 120 = 138
+
+**Lặp lại cho từng trường**, gộp các trường ở gần nhau vào cùng một ảnh crop khi có thể.
+
+### B.4: Tạo fields.json với tọa độ đã tinh chỉnh
+
+Tạo fields.json sử dụng `image_width` và `image_height` (báo hiệu đây là tọa độ ảnh):
+```json
+{
+  "pages": [
+    {"page_number": 1, "image_width": 1700, "image_height": 2200}
+  ],
+  "form_fields": [
+    {
+      "page_number": 1,
+      "description": "Last name entry field",
+      "field_label": "Last Name",
+      "label_bounding_box": [120, 175, 242, 198],
+      "entry_bounding_box": [255, 175, 720, 218],
+      "entry_text": {"text": "Smith", "font_size": 10}
+    }
+  ]
+}
+```
+
+**Lưu ý quan trọng**: Sử dụng `image_width`/`image_height` và tọa độ pixel đã tinh chỉnh từ bước phân tích zoom.
+
+### B.5: Xác thực Bounding Box
+
+Trước khi điền, kiểm tra các bounding box của bạn xem có lỗi hay không:
+`python scripts/check_bounding_boxes.py fields.json`
+
+Script này kiểm tra các bounding box giao nhau và các entry box quá nhỏ so với cỡ chữ. Sửa mọi lỗi được báo cáo trước khi điền.
+
+---
+
+## Hybrid Approach: Kết hợp cấu trúc + trực quan
+
+Dùng cách này khi việc trích xuất cấu trúc hoạt động tốt cho hầu hết các trường nhưng bỏ sót một số phần tử (ví dụ: checkbox hình tròn, điều khiển form khác thường).
+
+1. **Dùng Approach A** cho các trường đã được phát hiện trong form_structure.json
+2. **Chuyển đổi PDF sang ảnh** để phân tích trực quan các trường còn thiếu
+3. **Dùng kỹ thuật tinh chỉnh zoom** (từ Approach B) cho các trường còn thiếu
+4. **Kết hợp tọa độ**: Với các trường từ trích xuất cấu trúc, dùng `pdf_width`/`pdf_height`. Với các trường được ước lượng trực quan, bạn phải chuyển đổi tọa độ ảnh sang tọa độ PDF:
+   - pdf_x = image_x * (pdf_width / image_width)
+   - pdf_y = image_y * (pdf_height / image_height)
+5. **Sử dụng một hệ tọa độ duy nhất** trong fields.json - chuyển tất cả sang tọa độ PDF với `pdf_width`/`pdf_height`
+
+---
+
+## Bước 2: Xác thực trước khi điền
+
+**Luôn xác thực bounding box trước khi điền:**
+`python scripts/check_bounding_boxes.py fields.json`
+
+Việc này kiểm tra:
+- Các bounding box giao nhau (có thể gây chồng chéo văn bản)
+- Các entry box quá nhỏ so với cỡ chữ đã chỉ định
+
+Sửa mọi lỗi được báo cáo trong fields.json trước khi tiếp tục.
+
+## Bước 3: Điền form
+
+Script điền form tự động phát hiện hệ tọa độ và xử lý việc chuyển đổi:
+`python scripts/fill_pdf_form_with_annotations.py <input.pdf> fields.json <output.pdf>`
+
+## Bước 4: Kiểm tra kết quả đầu ra
+
+Chuyển đổi PDF đã điền sang ảnh và kiểm tra vị trí văn bản:
+`python scripts/convert_pdf_to_images.py <output.pdf> <verify_images/>`
+
+Nếu văn bản bị đặt sai vị trí:
+- **Approach A**: Kiểm tra xem bạn có đang dùng tọa độ PDF từ form_structure.json với `pdf_width`/`pdf_height` hay không
+- **Approach B**: Kiểm tra xem kích thước ảnh có khớp và tọa độ pixel có chính xác không
+- **Hybrid**: Đảm bảo việc chuyển đổi tọa độ là chính xác đối với các trường được ước lượng trực quan

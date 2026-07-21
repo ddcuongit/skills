@@ -218,3 +218,225 @@ response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
 
 ---
 
+## Bản dịch tiếng Việt
+
+# Tool Use — Go
+
+Để xem tổng quan khái niệm (định nghĩa tool, tool choice, các mẹo sử dụng), xem [shared/tool-use-concepts.md](../../shared/tool-use-concepts.md).
+
+## Tool Use (sử dụng công cụ)
+
+### Tool Runner (Beta — Khuyến nghị)
+
+**Beta:** Go SDK cung cấp `BetaToolRunner` cho các vòng lặp sử dụng tool tự động thông qua package `toolrunner`.
+
+```go
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/anthropics/anthropic-sdk-go"
+    "github.com/anthropics/anthropic-sdk-go/toolrunner"
+)
+
+// Định nghĩa input của tool với các tag jsonschema để tự động sinh schema
+type GetWeatherInput struct {
+    City string `json:"city" jsonschema:"required,description=The city name"`
+}
+
+// Tạo một tool với schema được tự động sinh từ struct tags
+weatherTool, err := toolrunner.NewBetaToolFromJSONSchema(
+    "get_weather",
+    "Get current weather for a city",
+    func(ctx context.Context, input GetWeatherInput) (anthropic.BetaToolResultBlockParamContentUnion, error) {
+        return anthropic.BetaToolResultBlockParamContentUnion{
+            OfText: &anthropic.BetaTextBlockParam{
+                Text: fmt.Sprintf("The weather in %s is sunny, 72°F", input.City),
+            },
+        }, nil
+    },
+)
+if err != nil {
+    log.Fatal(err)
+}
+
+// Tạo một tool runner để tự động xử lý vòng lặp hội thoại
+runner := client.Beta.Messages.NewToolRunner(
+    []anthropic.BetaTool{weatherTool},
+    anthropic.BetaToolRunnerParams{
+        BetaMessageNewParams: anthropic.BetaMessageNewParams{
+            Model:     anthropic.ModelClaudeOpus4_8,
+            MaxTokens: 16000,
+            Messages: []anthropic.BetaMessageParam{
+                anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("What's the weather in Paris?")),
+            },
+        },
+        MaxIterations: 5,
+    },
+)
+
+// Chạy cho đến khi Claude tạo ra phản hồi cuối cùng
+message, err := runner.RunToCompletion(context.Background())
+if err != nil {
+    log.Fatal(err)
+}
+
+// RunToCompletion trả về *BetaMessage; content là []BetaContentBlockUnion.
+// Thu hẹp kiểu qua switch AsAny() — lưu ý các kiểu thuộc namespace Beta
+// (BetaTextBlock, không phải TextBlock):
+for _, block := range message.Content {
+    switch block := block.AsAny().(type) {
+    case anthropic.BetaTextBlock:
+        fmt.Println(block.Text)
+    }
+}
+```
+
+**Các tính năng chính của tool runner trong Go:**
+
+- Tự động sinh schema từ struct Go thông qua các tag `jsonschema`
+- `RunToCompletion()` cho việc sử dụng đơn giản, một lần
+- Iterator `All()` để xử lý từng message trong cuộc hội thoại
+- `NextMessage()` để lặp từng bước một
+- Biến thể streaming thông qua `NewToolRunnerStreaming()` với `AllStreaming()`
+
+### Vòng lặp thủ công (Manual Loop)
+
+Để có quyền kiểm soát chi tiết đối với vòng lặp agentic, hãy định nghĩa tool bằng `ToolParam`, kiểm tra `StopReason`, tự thực thi tool, và đưa các block `tool_result` trở lại. Đây là mẫu (pattern) dùng khi bạn cần chặn lại, xác thực (validate), hoặc ghi log các lệnh gọi tool.
+
+Được trích dẫn từ `anthropic-sdk-go/examples/tools/main.go`.
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+    "fmt"
+    "log"
+
+    "github.com/anthropics/anthropic-sdk-go"
+)
+
+func main() {
+    client := anthropic.NewClient()
+
+    // 1. Định nghĩa tools. ToolParam.InputSchema dùng map, không cần struct tags.
+    addTool := anthropic.ToolParam{
+        Name:        "add",
+        Description: anthropic.String("Add two integers"),
+        InputSchema: anthropic.ToolInputSchemaParam{
+            Properties: map[string]any{
+                "a": map[string]any{"type": "integer"},
+                "b": map[string]any{"type": "integer"},
+            },
+        },
+    }
+    // ToolParam phải được bọc trong ToolUnionParam để đưa vào slice Tools
+    tools := []anthropic.ToolUnionParam{{OfTool: &addTool}}
+
+    messages := []anthropic.MessageParam{
+        anthropic.NewUserMessage(anthropic.NewTextBlock("What is 2 + 3?")),
+    }
+
+    for {
+        resp, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
+            Model:     anthropic.ModelClaudeSonnet4_6,
+            MaxTokens: 16000,
+            Messages:  messages,
+            Tools:     tools,
+        })
+        if err != nil {
+            log.Fatal(err)
+        }
+
+        // 2. Thêm phản hồi của assistant vào lịch sử TRƯỚC KHI xử lý các lệnh gọi tool.
+        //    resp.ToParam() chuyển đổi Message → MessageParam chỉ trong một lệnh gọi.
+        messages = append(messages, resp.ToParam())
+
+        // 3. Duyệt qua các content block. ContentBlockUnion là một struct được làm phẳng (flattened);
+        //    dùng block.AsAny().(type) để switch theo biến thể thực tế.
+        toolResults := []anthropic.ContentBlockParamUnion{}
+        for _, block := range resp.Content {
+            switch variant := block.AsAny().(type) {
+            case anthropic.TextBlock:
+                fmt.Println(variant.Text)
+            case anthropic.ToolUseBlock:
+                // 4. Phân tích (parse) input của tool. Dùng variant.JSON.Input.Raw() để lấy
+                //    JSON thô — block.Input là json.RawMessage, không phải giá trị đã parse.
+                var in struct {
+                    A int `json:"a"`
+                    B int `json:"b"`
+                }
+                if err := json.Unmarshal([]byte(variant.JSON.Input.Raw()), &in); err != nil {
+                    log.Fatal(err)
+                }
+                result := fmt.Sprintf("%d", in.A+in.B)
+                // 5. NewToolResultBlock(toolUseID, content, isError) tự xây dựng
+                //    ContentBlockParamUnion cho bạn. block.ID chính là tool_use_id.
+                toolResults = append(toolResults,
+                    anthropic.NewToolResultBlock(block.ID, result, false))
+            }
+        }
+
+        // 6. Thoát khi Claude không còn yêu cầu dùng tool nữa
+        if resp.StopReason != anthropic.StopReasonToolUse {
+            break
+        }
+
+        // 7. Kết quả tool được đưa vào một user message (variadic: tất cả kết quả trong một lượt)
+        messages = append(messages, anthropic.NewUserMessage(toolResults...))
+    }
+}
+```
+
+**Bề mặt API chính:**
+
+| Ký hiệu | Mục đích |
+|---|---|
+| `resp.ToParam()` | Chuyển đổi phản hồi `Message` → `MessageParam` để lưu vào lịch sử |
+| `block.AsAny().(type)` | Type-switch trên các biến thể của `ContentBlockUnion` |
+| `variant.JSON.Input.Raw()` | Chuỗi JSON thô của input tool (để dùng với `json.Unmarshal`) |
+| `anthropic.NewToolResultBlock(id, content, isError)` | Xây dựng block `tool_result` |
+| `anthropic.NewUserMessage(blocks...)` | Bọc các kết quả tool thành một lượt của user |
+| `anthropic.StopReasonToolUse` | Hằng số `StopReason` để kiểm tra điều kiện dừng vòng lặp |
+| `anthropic.ToolUnionParam{OfTool: &t}` | Bọc `ToolParam` trong union để đưa vào `Tools:` |
+
+---
+
+## Các Tool do Anthropic định nghĩa
+
+Tên struct có hậu tố phiên bản kèm hậu tố `Param`. `Name`/`Type` là các kiểu `constant.*` — giá trị mặc định (zero value) marshal đúng, nên `{}` vẫn hoạt động. Bọc trong `ToolUnionParam` với trường `Of*` tương ứng. Web search và code execution được thực thi phía server; bash và text editor được thực thi phía client (bạn tự xử lý `tool_use` cục bộ — xem `shared/tool-use-concepts.md`).
+
+```go
+Tools: []anthropic.ToolUnionParam{
+    {OfWebSearchTool20260209: &anthropic.WebSearchTool20260209Param{}},
+    {OfBashTool20250124: &anthropic.ToolBash20250124Param{}},
+    {OfTextEditor20250728: &anthropic.ToolTextEditor20250728Param{}},
+    {OfCodeExecutionTool20260120: &anthropic.CodeExecutionTool20260120Param{}},
+},
+```
+
+Ngoài ra còn có: `WebFetchTool20260209Param`, `ToolSearchToolBm25_20251119Param`, `ToolSearchToolRegex20251119Param`. Đối với advisor tool và memory tool, dùng `BetaAdvisorTool20260301Param` / `BetaMemoryTool20250818Param` trong namespace beta trên `client.Beta.Messages.New`.
+
+### Advisor tool (beta)
+
+Thực thi phía server — không có vòng round-trip tool_result. Model advisor phải ngang bằng hoặc mạnh hơn model executor (model cấp cao nhất); cặp model không hợp lệ sẽ trả về lỗi 400.
+
+```go
+response, err := client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
+    Model:     anthropic.ModelClaudeSonnet4_6,
+    MaxTokens: 4096,
+    Tools: []anthropic.BetaToolUnionParam{
+        {OfAdvisorTool20260301: &anthropic.BetaAdvisorTool20260301Param{
+            Model: anthropic.ModelClaudeOpus4_8,
+        }},
+    },
+    Messages: []anthropic.BetaMessageParam{ /* ... */ },
+    Betas:    []anthropic.AnthropicBeta{anthropic.AnthropicBetaAdvisorTool2026_03_01},
+})
+```
+
+---
+

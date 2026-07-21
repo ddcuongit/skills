@@ -97,3 +97,102 @@ lone edited cell mid-row is the commonest silent error · guard denominators tha
 ## Dependencies
 
 `openpyxl`, `pandas`, `markitdown` (pip, preinstalled — install only if an import fails or the command is missing) · LibreOffice (`soffice`, auto-configured for sandboxed environments via `scripts/office/soffice.py`)
+
+---
+
+## Bản dịch tiếng Việt
+
+# Tạo, chỉnh sửa và phân tích XLSX
+
+| Tác vụ | Cách tiếp cận |
+|---|---|
+| **Tạo** hoặc **chỉnh sửa** với công thức/định dạng | `openpyxl` — xem các lưu ý bên dưới |
+| **Dữ liệu số lượng lớn** vào/ra | `pandas` (`read_excel`, `to_excel`) |
+| **Xem nhanh** một sheet | `markitdown file.xlsx` — mỗi sheet là một `## SheetName`; cũng đọc được `.xlsm`. Không có tọa độ ô, nên đừng dựa vào đó để lên kế hoạch chỉnh sửa |
+| **Đọc** một mô hình (cả công thức *và* giá trị) | hai lượt `load_workbook` — xem các lưu ý |
+
+> `openpyxl`, `pandas`, và `markitdown` đã được cài sẵn — đừng chạy `pip install` trước; hãy viết script và import trực tiếp. Chỉ khi import thất bại (hoặc lệnh `markitdown` bị thiếu): `pip install` gói còn thiếu.
+
+> Các đường dẫn script bên dưới tương đối so với thư mục của skill này.
+
+## Yêu cầu cho mọi đầu ra
+
+- **Font chuyên nghiệp** (Arial, Times New Roman) xuyên suốt, trừ khi người dùng yêu cầu khác.
+- **Không có lỗi công thức.** Không bao giờ giao file khi `recalc.py` báo cáo `errors_found`. Nếu bạn nghĩ một lỗi đã tồn tại từ trước khi bạn chỉnh sửa, hãy chứng minh điều đó: tải file *gốc* với `data_only=True` và xem ô đó. Một lỗi bạn gây ra trông y hệt như một lỗi bạn kế thừa.
+- **Dùng công thức, không bao giờ hardcode kết quả.** Viết `sheet['B10'] = '=SUM(B2:B9)'`, không phải tổng đã được Python tính toán sẵn. Sheet phải tính toán lại khi đầu vào của nó thay đổi.
+- **Tuân theo đặc tả của người dùng theo đúng nghĩa đen.** Tên tab chính xác, tiêu đề cột chính xác, và công thức họ đã nêu rõ. Một thiết kế lại tính ra thứ khác sẽ thất bại, dù nó có tinh tế đến đâu.
+- **Ghi lại mọi giả định và số hardcode** ở nơi người đọc sẽ nhìn thấy — một comment ô, hoặc một ô liền kề ở cuối bảng. Trích dẫn nguồn thực khi có (`Source: Company 10-K, FY2024, Page 45, Revenue Note, [SEC EDGAR URL]`); khi con số đến từ người dùng, hãy nói rõ điều đó.
+- **Một workbook *bạn tạo ra* để ai đó điền vào** cần một chú giải ngắn nêu rõ những ô nào cần chỉnh sửa, và một hàng ví dụ với các giá trị thực tế cho thấy định dạng mong đợi. Không bao giờ thêm một hàng như vậy vào file bạn được yêu cầu chỉnh sửa.
+- **Chỉnh sửa file có sẵn: khớp chính xác với quy ước của nó.** Chúng ghi đè mọi hướng dẫn ở đây. Trước tiên hãy tìm các ô đầu vào đã được chỉ định — một màu font, fill, hoặc shading riêng biệt sẽ đánh dấu chúng — chỉ viết ở đó, và giữ nguyên mọi công thức có sẵn.
+
+## Tính toán lại (bắt buộc bất cứ khi nào file có chứa công thức)
+
+openpyxl ghi công thức dưới dạng chuỗi **không có giá trị cache**. Cho đến khi bạn tính toán lại, mọi ô công thức
+đọc về là `None` đối với bất cứ thứ gì đọc giá trị cache — `pandas`,
+`load_workbook(data_only=True)`, và hầu hết các trình xem trước.
+
+```bash
+python scripts/recalc.py output.xlsx [timeout_seconds]   # mặc định 30
+```
+
+LibreOffice tính toán mọi công thức, file được **ghi đè tại chỗ**, và bạn nhận được JSON:
+`status` (`success` | `errors_found`), `total_formulas`, `total_errors`, và một
+`error_summary` nêu tên tối đa 100 ô cho mỗi loại lỗi (`locations_truncated` cho biết đã giữ lại
+bao nhiêu — hãy tin vào `total_errors`, không phải độ dài của danh sách). Sửa những gì nó nêu tên và chạy lại.
+**JSON có key `error` thay vì `status` nghĩa là không có gì được tính toán lại**, và
+chỉ trường hợp đó mới thoát với mã khác 0 — `errors_found` thoát với mã 0, nên đừng bao giờ coi một exit sạch
+là một workbook sạch.
+
+**Recalc xanh (thành công) chỉ chứng minh công thức của bạn *tính được*, không phải là *đúng*.** Một
+khoảng lệch một đơn vị hoặc tham chiếu đến sai hàng vẫn cho ra một file sạch, không lỗi nhưng
+với con số sai. Hãy viết 2-3 công thức trước và kiểm tra chúng lấy đúng giá trị mong đợi,
+trước khi xây dựng toàn bộ lưới.
+
+**Một workbook liên kết đến file khác sẽ mất các liên kết đó** nếu bạn lưu lại bằng openpyxl và
+sau đó tính toán lại. Một công thức như vậy đọc là `='[1]Returns Analysis'!$B$2` — `[1]` là một chỉ mục
+vào danh sách tham chiếu ngoài của workbook, chỉ đến một *file riêng biệt trên đĩa*, không phải một sheet.
+File đó hiếm khi có mặt ở đây, nên giá trị cache của ô là thứ duy nhất giữ dữ liệu đó.
+openpyxl xóa giá trị đó khi lưu; LibreOffice sau đó phải giải quyết tham chiếu thực sự,
+thất bại, ghi `#NAME?`, và xóa mọi liên kết. `recalc.py` từ chối chạy trong trạng thái đó
+— hãy sao chép giá trị của các ô đó ra khỏi file gốc trước khi bạn lưu đè lên (`--force` sẽ ghi đè,
+và chấp nhận mất mát).
+
+## Chọn công thức có thể sống sót qua kiểm định
+
+LibreOffice triển khai ít hàm hơn Excel, và một hàm nó không thể tính toán sẽ trở thành
+một `#NAME?` cố định trong file bạn giao.
+
+- **Ưu tiên các hàm thời Excel-2007** — `SUMIFS`, `INDEX`, `MATCH`, `IFERROR`, `SUMPRODUCT` — không cần tiền tố.
+- **Sáu hàm sau 2007 hoạt động, nhưng chỉ với tiền tố `_xlfn.`**, vì openpyxl ghi công thức của bạn vào XML nguyên văn và Excel lưu trữ các tên sau 2007 có tiền tố (UI của nó ẩn tiền tố đi): `_xlfn.TEXTJOIN`, `_xlfn.CONCAT`, `_xlfn.IFS`, `_xlfn.SWITCH`, `_xlfn.MAXIFS`, `_xlfn.MINIFS`. Viết trần trụi, mỗi hàm sẽ cho ra `#NAME?`.
+- **Không bao giờ dùng `XLOOKUP`, `XMATCH`, `SORT`, `FILTER`, `UNIQUE`, hoặc `SEQUENCE`.** LibreOffice của môi trường runtime này không thể tính toán chúng dưới *bất kỳ* tiền tố nào. Các bản build mới hơn có tính toán được, nhưng chúng là các hàm mảng tràn (spilling array), và một file do openpyxl ghi không có metadata tràn, nên chỉ ô trên-cùng-bên-trái của phạm vi nhận được giá trị — và `recalc.py` báo `total_errors: 0` trên kết quả đã bị cắt cụt. Hãy dùng `INDEX`/`MATCH` để tra cứu, và sắp xếp, lọc, loại bỏ trùng lặp trong Python trước khi ghi các ô.
+- Một công thức mà LibreOffice không thể parse được ghi lại dưới dạng **chữ thường** — một dấu hiệu nhanh bên cạnh `#NAME?`.
+
+## Các lưu ý về openpyxl
+
+- **Đọc một mô hình cần hai lượt tải.** `data_only=True` cho ra các giá trị cache với công thức bị mất; mặc định cho ra chuỗi công thức không có giá trị. Một lượt không thể cho bạn cả hai.
+- **`data_only=True` mang tính phá hủy nếu bạn lưu lại.** Workbook đó không còn công thức nào, nên lưu lại sẽ thay mọi công thức bằng một giá trị literal — vĩnh viễn.
+- **`data_only=True` trên một file openpyxl vừa ghi trả về `None` ở mọi nơi** — hãy chạy `recalc.py` trước. (Một công thức có kết quả là `""` cũng đọc về là `None`.)
+- **Ô đã merge: chỉ ghi vào ô neo trên-cùng-bên-trái.** Mọi ô khác trong phạm vi là một `MergedCell` mà `.value` của nó chỉ đọc.
+- **`.xlsm` mất macro trừ khi bạn truyền `keep_vba=True`** cho `load_workbook`.
+- **Tên sheet chứa khoảng trắng phải được đặt trong dấu ngoặc kép** trong tham chiếu chéo sheet: `='Assumptions Inputs'!$B$5`. Không có ngoặc kép, nó sẽ tính ra `#VALUE!`.
+
+## Các mô hình tài chính
+
+Trừ khi người dùng nói khác, hoặc file có sẵn đã làm theo cách khác.
+
+**Màu sắc:** chữ xanh dương (`0,0,255`) cho các giá trị đầu vào hardcode và các đòn bẩy kịch bản · đen cho công thức ·
+xanh lá (`0,128,0`) cho liên kết đến sheet khác · đỏ (`255,0,0`) cho liên kết đến file khác · fill vàng
+(`255,255,0`) cho các giả định chính và các ô người dùng cần điền vào.
+
+**Số liệu:** tiền tệ `$#,##0`, với đơn vị được nêu tên trong tiêu đề (`Revenue ($mm)`) · số 0
+hiển thị dưới dạng `-`, kể cả trong phần trăm (`$#,##0;($#,##0);-`) · số âm trong ngoặc đơn ·
+phần trăm `0.0%`, **lưu dưới dạng phân số** (`0.15` hiển thị `15.0%`; lưu `15` sẽ hiển thị
+`1500.0%`) · hệ số định giá `0.0x` · năm dưới dạng text (`"2024"`, không bao giờ `2,024`).
+
+**Cấu trúc:** mỗi giả định trong một ô riêng có nhãn, được tham chiếu bởi các công thức dùng nó
+(`=B5*(1+$B$6)`, không bao giờ `=B5*1.05`) · công thức nhất quán qua mọi kỳ dự phóng, vì một
+ô đơn lẻ bị chỉnh sửa giữa hàng là lỗi âm thầm phổ biến nhất · phòng ngừa mẫu số có thể bằng 0.
+
+## Các phụ thuộc
+
+`openpyxl`, `pandas`, `markitdown` (pip, đã cài sẵn — chỉ cài nếu import thất bại hoặc lệnh bị thiếu) · LibreOffice (`soffice`, tự động cấu hình cho môi trường sandbox qua `scripts/office/soffice.py`)

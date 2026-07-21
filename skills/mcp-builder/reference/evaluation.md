@@ -600,3 +600,610 @@ If tasks are timing out:
 - Check if tools are returning too much data
 - Verify pagination is working correctly
 - Consider simplifying complex questions
+
+---
+
+## Bản dịch tiếng Việt
+
+# Hướng dẫn Đánh giá MCP Server
+
+## Tổng quan
+
+Tài liệu này cung cấp hướng dẫn về cách tạo các bộ đánh giá (evaluation) toàn diện cho MCP server. Các đánh giá kiểm tra xem LLM có thể sử dụng hiệu quả MCP server của bạn để trả lời các câu hỏi thực tế, phức tạp chỉ bằng các tool được cung cấp hay không.
+
+---
+
+## Tham khảo nhanh
+
+### Yêu cầu đối với đánh giá
+- Tạo 10 câu hỏi dễ đọc đối với con người (human-readable)
+- Câu hỏi phải là READ-ONLY (chỉ đọc), INDEPENDENT (độc lập), NON-DESTRUCTIVE (không phá hủy)
+- Mỗi câu hỏi yêu cầu nhiều lần gọi tool (có thể lên đến hàng chục lần)
+- Câu trả lời phải là một giá trị đơn, có thể xác minh được
+- Câu trả lời phải ỔN ĐỊNH (STABLE) (không thay đổi theo thời gian)
+
+### Định dạng đầu ra
+```xml
+<evaluation>
+   <qa_pair>
+      <question>Câu hỏi của bạn ở đây</question>
+      <answer>Câu trả lời đơn, có thể xác minh</answer>
+   </qa_pair>
+</evaluation>
+```
+
+---
+
+## Mục đích của việc đánh giá
+
+Thước đo chất lượng của một MCP server KHÔNG phải là server đó triển khai các tool tốt và toàn diện đến đâu, mà là các phần triển khai này (input/output schema, docstring/mô tả, chức năng) giúp LLM — không có ngữ cảnh nào khác và chỉ được truy cập vào MCP server — trả lời các câu hỏi thực tế và khó đến mức nào.
+
+## Tổng quan về đánh giá
+
+Tạo 10 câu hỏi dễ đọc đối với con người, chỉ yêu cầu các thao tác READ-ONLY, INDEPENDENT, NON-DESTRUCTIVE, và IDEMPOTENT (bất biến khi lặp lại) để trả lời. Mỗi câu hỏi nên:
+- Thực tế
+- Rõ ràng và súc tích
+- Không mơ hồ (unambiguous)
+- Phức tạp, yêu cầu có thể hàng chục lần gọi tool hoặc bước xử lý
+- Có thể trả lời bằng một giá trị đơn, có thể xác minh mà bạn đã xác định trước
+
+## Hướng dẫn về câu hỏi
+
+### Yêu cầu cốt lõi
+
+1. **Câu hỏi PHẢI độc lập**
+   - Mỗi câu hỏi KHÔNG được phụ thuộc vào câu trả lời của câu hỏi khác
+   - Không được giả định rằng đã có các thao tác ghi (write) trước đó từ việc xử lý câu hỏi khác
+
+2. **Câu hỏi PHẢI chỉ yêu cầu sử dụng tool KHÔNG PHÁ HỦY VÀ BẤT BIẾN (IDEMPOTENT)**
+   - Không được hướng dẫn hoặc yêu cầu thay đổi trạng thái (state) để đi đến câu trả lời đúng
+
+3. **Câu hỏi phải THỰC TẾ, RÕ RÀNG, SÚC TÍCH, và PHỨC TẠP**
+   - Phải yêu cầu một LLM khác sử dụng nhiều (có thể hàng chục) tool hoặc bước để trả lời
+
+### Độ phức tạp và chiều sâu
+
+4. **Câu hỏi phải yêu cầu khám phá sâu**
+   - Cân nhắc các câu hỏi đa chặng (multi-hop) yêu cầu nhiều câu hỏi con và các lần gọi tool tuần tự
+   - Mỗi bước nên tận dụng thông tin tìm được từ các câu hỏi trước đó
+
+5. **Câu hỏi có thể yêu cầu phân trang (paging) sâu rộng**
+   - Có thể cần lật qua nhiều trang kết quả
+   - Có thể yêu cầu truy vấn dữ liệu cũ (lỗi thời 1-2 năm) để tìm thông tin hiếm/ngách
+   - Câu hỏi phải KHÓ
+
+6. **Câu hỏi phải yêu cầu hiểu biết sâu**
+   - Thay vì kiến thức bề mặt
+   - Có thể đặt các ý tưởng phức tạp dưới dạng câu hỏi Đúng/Sai yêu cầu bằng chứng
+   - Có thể dùng định dạng trắc nghiệm mà LLM phải tìm kiếm các giả thuyết khác nhau
+
+7. **Câu hỏi không được giải được chỉ bằng tìm kiếm từ khóa đơn giản**
+   - Không đưa các từ khóa cụ thể từ nội dung mục tiêu vào câu hỏi
+   - Sử dụng từ đồng nghĩa, khái niệm liên quan, hoặc diễn đạt lại
+   - Yêu cầu nhiều lần tìm kiếm, phân tích nhiều mục liên quan, trích xuất ngữ cảnh, rồi mới suy ra câu trả lời
+
+### Kiểm thử tool
+
+8. **Câu hỏi nên stress-test (kiểm thử áp lực) giá trị trả về của tool**
+   - Có thể khiến tool trả về các đối tượng JSON hoặc danh sách lớn, gây quá tải cho LLM
+   - Nên yêu cầu hiểu nhiều dạng dữ liệu (modalities) khác nhau:
+     - ID và tên
+     - Timestamp và datetime (tháng, ngày, năm, giây)
+     - File ID, tên file, phần mở rộng, và mimetype
+     - URL, GID, v.v.
+   - Nên kiểm tra khả năng của tool trong việc trả về mọi dạng dữ liệu hữu ích
+
+9. **Câu hỏi nên PHẦN LỚN phản ánh các use case thực tế của con người**
+   - Các loại tác vụ truy xuất thông tin mà CON NGƯỜI được LLM hỗ trợ sẽ quan tâm
+
+10. **Câu hỏi có thể yêu cầu hàng chục lần gọi tool**
+    - Điều này thách thức các LLM có context hạn chế
+    - Khuyến khích các tool của MCP server giảm bớt lượng thông tin trả về
+
+11. **Bao gồm các câu hỏi mơ hồ**
+    - Có thể mơ hồ HOẶC yêu cầu quyết định khó về việc nên gọi tool nào
+    - Buộc LLM có khả năng mắc lỗi hoặc hiểu sai
+    - Đảm bảo rằng dù có SỰ MƠ HỒ, VẪN CÓ MỘT CÂU TRẢ LỜI DUY NHẤT CÓ THỂ XÁC MINH
+
+### Tính ổn định
+
+12. **Câu hỏi phải được thiết kế sao cho câu trả lời KHÔNG THAY ĐỔI**
+    - Không đặt câu hỏi phụ thuộc vào "trạng thái hiện tại" vốn mang tính động
+    - Ví dụ, không đếm:
+      - Số lượng reaction của một bài đăng
+      - Số lượng reply của một thread
+      - Số lượng thành viên trong một channel
+
+13. **KHÔNG để MCP server GIỚI HẠN loại câu hỏi bạn tạo ra**
+    - Tạo các câu hỏi thách thức và phức tạp
+    - Một số câu hỏi có thể không giải được bằng các tool hiện có của MCP server
+    - Câu hỏi có thể yêu cầu định dạng đầu ra cụ thể (datetime hay epoch time, JSON hay MARKDOWN)
+    - Câu hỏi có thể yêu cầu hàng chục lần gọi tool để hoàn thành
+
+## Hướng dẫn về câu trả lời
+
+### Xác minh
+
+1. **Câu trả lời phải CÓ THỂ XÁC MINH qua so sánh chuỗi trực tiếp (direct string comparison)**
+   - Nếu câu trả lời có thể được viết lại theo nhiều định dạng, hãy nêu rõ định dạng đầu ra trong CÂU HỎI
+   - Ví dụ: "Dùng định dạng YYYY/MM/DD.", "Trả lời True hoặc False.", "Trả lời A, B, C, hoặc D và không gì khác."
+   - Câu trả lời nên là một giá trị đơn CÓ THỂ XÁC MINH, chẳng hạn:
+     - User ID, tên người dùng, tên hiển thị, tên, họ
+     - Channel ID, tên channel
+     - Message ID, chuỗi
+     - URL, tiêu đề
+     - Số lượng
+     - Timestamp, datetime
+     - Boolean (cho câu hỏi Đúng/Sai)
+     - Email, số điện thoại
+     - File ID, tên file, phần mở rộng file
+     - Câu trả lời trắc nghiệm
+   - Câu trả lời không được yêu cầu định dạng đặc biệt hoặc đầu ra có cấu trúc phức tạp
+   - Câu trả lời sẽ được xác minh bằng SO SÁNH CHUỖI TRỰC TIẾP
+
+### Khả năng đọc
+
+2. **Câu trả lời nên ưu tiên các định dạng DỄ ĐỌC ĐỐI VỚI CON NGƯỜI**
+   - Ví dụ: tên, tên riêng, họ, datetime, tên file, chuỗi message, URL, yes/no, true/false, a/b/c/d
+   - Thay vì các ID không rõ ràng (mặc dù ID vẫn chấp nhận được)
+   - PHẦN LỚN câu trả lời nên dễ đọc đối với con người
+
+### Tính ổn định
+
+3. **Câu trả lời phải ỔN ĐỊNH/BẤT BIẾN**
+   - Xem xét nội dung cũ (ví dụ: cuộc trò chuyện đã kết thúc, dự án đã ra mắt, câu hỏi đã được trả lời)
+   - Tạo CÂU HỎI dựa trên các khái niệm "đã đóng" (closed) để luôn trả về cùng một câu trả lời
+   - Câu hỏi có thể yêu cầu xem xét một khung thời gian cố định để tránh câu trả lời không ổn định
+   - Dựa vào ngữ cảnh KHÔNG CÓ KHẢ NĂNG thay đổi
+   - Ví dụ: nếu tìm tên một bài báo, hãy CỤ THỂ đủ để câu trả lời không bị nhầm với các bài báo xuất bản sau đó
+
+4. **Câu trả lời phải RÕ RÀNG và KHÔNG MƠ HỒ**
+   - Câu hỏi phải được thiết kế sao cho chỉ có một câu trả lời duy nhất, rõ ràng
+   - Câu trả lời có thể được suy ra bằng cách sử dụng các tool của MCP server
+
+### Tính đa dạng
+
+5. **Câu trả lời phải ĐA DẠNG**
+   - Câu trả lời nên là một giá trị đơn CÓ THỂ XÁC MINH ở nhiều dạng và định dạng khác nhau
+   - Khái niệm user: user ID, tên người dùng, tên hiển thị, tên, họ, email, số điện thoại
+   - Khái niệm channel: channel ID, tên channel, chủ đề channel
+   - Khái niệm message: message ID, chuỗi message, timestamp, tháng, ngày, năm
+
+6. **Câu trả lời KHÔNG ĐƯỢC là cấu trúc phức tạp**
+   - Không phải danh sách giá trị
+   - Không phải đối tượng phức tạp
+   - Không phải danh sách ID hoặc chuỗi
+   - Không phải văn bản tự nhiên
+   - TRỪ KHI câu trả lời có thể được xác minh một cách đơn giản bằng SO SÁNH CHUỖI TRỰC TIẾP
+   - Và có thể được tái tạo lại một cách thực tế
+   - Cần đảm bảo LLM khó có khả năng trả về cùng danh sách đó theo thứ tự hoặc định dạng khác
+
+## Quy trình đánh giá
+
+### Bước 1: Kiểm tra tài liệu (Documentation Inspection)
+
+Đọc tài liệu của API mục tiêu để hiểu:
+- Các endpoint và chức năng có sẵn
+- Nếu có sự mơ hồ, hãy lấy thêm thông tin từ web
+- Song song hóa (parallelize) bước này CÀNG NHIỀU CÀNG TỐT
+- Đảm bảo mỗi subagent CHỈ xem xét tài liệu từ hệ thống file hoặc trên web
+
+### Bước 2: Kiểm tra tool (Tool Inspection)
+
+Liệt kê các tool có sẵn trong MCP server:
+- Kiểm tra trực tiếp MCP server
+- Hiểu input/output schema, docstring, và mô tả
+- KHÔNG gọi các tool ở giai đoạn này
+
+### Bước 3: Xây dựng hiểu biết (Developing Understanding)
+
+Lặp lại bước 1 & 2 cho đến khi bạn có hiểu biết tốt:
+- Lặp lại nhiều lần
+- Suy nghĩ về các loại tác vụ bạn muốn tạo
+- Tinh chỉnh hiểu biết của bạn
+- Ở BẤT KỲ giai đoạn nào, bạn KHÔNG được ĐỌC mã nguồn triển khai của MCP server
+- Sử dụng trực giác và hiểu biết của bạn để tạo ra các tác vụ hợp lý, thực tế, nhưng RẤT thách thức
+
+### Bước 4: Kiểm tra nội dung chỉ đọc (Read-Only Content Inspection)
+
+Sau khi hiểu API và các tool, SỬ DỤNG các tool của MCP server:
+- Kiểm tra nội dung CHỈ bằng các thao tác READ-ONLY và NON-DESTRUCTIVE
+- Mục tiêu: xác định nội dung cụ thể (ví dụ: người dùng, channel, message, dự án, task) để tạo câu hỏi thực tế
+- KHÔNG được gọi bất kỳ tool nào làm thay đổi trạng thái
+- SẼ KHÔNG đọc mã nguồn triển khai của MCP server
+- Song song hóa bước này với các subagent riêng biệt thực hiện các khám phá độc lập
+- Đảm bảo mỗi subagent chỉ thực hiện các thao tác READ-ONLY, NON-DESTRUCTIVE, và IDEMPOTENT
+- HÃY CẨN THẬN: MỘT SỐ TOOL có thể trả về LƯỢNG DỮ LIỆU LỚN khiến bạn hết CONTEXT
+- Thực hiện các lần gọi tool NHỎ, TĂNG DẦN, và CÓ MỤC TIÊU để khám phá
+- Trong mọi yêu cầu gọi tool, dùng tham số `limit` để giới hạn kết quả (<10)
+- Sử dụng phân trang (pagination)
+
+### Bước 5: Tạo tác vụ (Task Generation)
+
+Sau khi kiểm tra nội dung, tạo 10 câu hỏi dễ đọc đối với con người:
+- Một LLM khác phải có thể trả lời những câu hỏi này bằng MCP server
+- Tuân theo tất cả hướng dẫn về câu hỏi và câu trả lời ở trên
+
+## Định dạng đầu ra
+
+Mỗi cặp QA gồm một câu hỏi và một câu trả lời. Đầu ra nên là một file XML với cấu trúc này:
+
+```xml
+<evaluation>
+   <qa_pair>
+      <question>Find the project created in Q2 2024 with the highest number of completed tasks. What is the project name?</question>
+      <answer>Website Redesign</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Search for issues labeled as "bug" that were closed in March 2024. Which user closed the most issues? Provide their username.</question>
+      <answer>sarah_dev</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Look for pull requests that modified files in the /api directory and were merged between January 1 and January 31, 2024. How many different contributors worked on these PRs?</question>
+      <answer>7</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Find the repository with the most stars that was created before 2023. What is the repository name?</question>
+      <answer>data-pipeline</answer>
+   </qa_pair>
+</evaluation>
+```
+
+## Ví dụ đánh giá
+
+### Câu hỏi tốt
+
+**Ví dụ 1: Câu hỏi đa chặng yêu cầu khám phá sâu (GitHub MCP)**
+```xml
+<qa_pair>
+   <question>Find the repository that was archived in Q3 2023 and had previously been the most forked project in the organization. What was the primary programming language used in that repository?</question>
+   <answer>Python</answer>
+</qa_pair>
+```
+
+Câu hỏi này tốt vì:
+- Yêu cầu nhiều lần tìm kiếm để tìm các repository đã lưu trữ (archived)
+- Cần xác định repository nào có nhiều fork nhất trước khi lưu trữ
+- Yêu cầu xem chi tiết repository để biết ngôn ngữ lập trình
+- Câu trả lời là một giá trị đơn giản, có thể xác minh
+- Dựa trên dữ liệu lịch sử (đã đóng) sẽ không thay đổi
+
+**Ví dụ 2: Yêu cầu hiểu ngữ cảnh mà không khớp từ khóa (Project Management MCP)**
+```xml
+<qa_pair>
+   <question>Locate the initiative focused on improving customer onboarding that was completed in late 2023. The project lead created a retrospective document after completion. What was the lead's role title at that time?</question>
+   <answer>Product Manager</answer>
+</qa_pair>
+```
+
+Câu hỏi này tốt vì:
+- Không dùng tên dự án cụ thể ("sáng kiến tập trung cải thiện onboarding khách hàng")
+- Yêu cầu tìm các dự án hoàn thành trong khung thời gian cụ thể
+- Cần xác định trưởng dự án và vai trò của họ
+- Yêu cầu hiểu ngữ cảnh từ tài liệu retrospective
+- Câu trả lời dễ đọc và ổn định
+- Dựa trên công việc đã hoàn thành (sẽ không thay đổi)
+
+**Ví dụ 3: Tổng hợp phức tạp yêu cầu nhiều bước (Issue Tracker MCP)**
+```xml
+<qa_pair>
+   <question>Among all bugs reported in January 2024 that were marked as critical priority, which assignee resolved the highest percentage of their assigned bugs within 48 hours? Provide the assignee's username.</question>
+   <answer>alex_eng</answer>
+</qa_pair>
+```
+
+Câu hỏi này tốt vì:
+- Yêu cầu lọc bug theo ngày, mức ưu tiên, và trạng thái
+- Cần nhóm theo người được giao (assignee) và tính tỷ lệ giải quyết
+- Yêu cầu hiểu timestamp để xác định khung 48 giờ
+- Kiểm tra khả năng phân trang (có thể có nhiều bug cần xử lý)
+- Câu trả lời là một username duy nhất
+- Dựa trên dữ liệu lịch sử từ khoảng thời gian cụ thể
+
+**Ví dụ 4: Yêu cầu tổng hợp qua nhiều loại dữ liệu (CRM MCP)**
+```xml
+<qa_pair>
+   <question>Find the account that upgraded from the Starter to Enterprise plan in Q4 2023 and had the highest annual contract value. What industry does this account operate in?</question>
+   <answer>Healthcare</answer>
+</qa_pair>
+```
+
+Câu hỏi này tốt vì:
+- Yêu cầu hiểu về sự thay đổi cấp gói dịch vụ (subscription tier)
+- Cần xác định các sự kiện nâng cấp trong khung thời gian cụ thể
+- Yêu cầu so sánh giá trị hợp đồng
+- Phải truy cập thông tin ngành nghề của tài khoản
+- Câu trả lời đơn giản và có thể xác minh
+- Dựa trên các giao dịch lịch sử đã hoàn tất
+
+### Câu hỏi kém
+
+**Ví dụ 1: Câu trả lời thay đổi theo thời gian**
+```xml
+<qa_pair>
+   <question>How many open issues are currently assigned to the engineering team?</question>
+   <answer>47</answer>
+</qa_pair>
+```
+
+Câu hỏi này kém vì:
+- Câu trả lời sẽ thay đổi khi issue được tạo, đóng, hoặc phân công lại
+- Không dựa trên dữ liệu ổn định/bất biến
+- Phụ thuộc vào "trạng thái hiện tại" vốn mang tính động
+
+**Ví dụ 2: Quá dễ vì có thể tìm bằng từ khóa**
+```xml
+<qa_pair>
+   <question>Find the pull request with title "Add authentication feature" and tell me who created it.</question>
+   <answer>developer123</answer>
+</qa_pair>
+```
+
+Câu hỏi này kém vì:
+- Có thể giải được bằng cách tìm kiếm từ khóa đơn giản theo tiêu đề chính xác
+- Không yêu cầu khám phá hay hiểu biết sâu
+- Không cần tổng hợp hay phân tích
+
+**Ví dụ 3: Định dạng câu trả lời mơ hồ**
+```xml
+<qa_pair>
+   <question>List all the repositories that have Python as their primary language.</question>
+   <answer>repo1, repo2, repo3, data-pipeline, ml-tools</answer>
+</qa_pair>
+```
+
+Câu hỏi này kém vì:
+- Câu trả lời là một danh sách có thể được trả về theo bất kỳ thứ tự nào
+- Khó xác minh bằng so sánh chuỗi trực tiếp
+- LLM có thể định dạng khác nhau (mảng JSON, phân tách bằng dấu phẩy, phân tách bằng dòng mới)
+- Tốt hơn nên hỏi về một giá trị tổng hợp cụ thể (số lượng) hoặc so sánh cực trị (nhiều sao nhất)
+
+## Quy trình xác minh
+
+Sau khi tạo các bộ đánh giá:
+
+1. **Xem xét file XML** để hiểu schema
+2. **Tải từng chỉ dẫn tác vụ** và song song sử dụng MCP server cùng các tool, tự mình xác định câu trả lời đúng bằng cách TỰ giải quyết tác vụ
+3. **Đánh dấu bất kỳ thao tác nào** yêu cầu các thao tác GHI (WRITE) hoặc PHÁ HỦY (DESTRUCTIVE)
+4. **Tích lũy tất cả câu trả lời ĐÚNG** và thay thế bất kỳ câu trả lời sai nào trong tài liệu
+5. **Xóa bỏ bất kỳ `<qa_pair>`** nào yêu cầu thao tác GHI hoặc PHÁ HỦY
+
+Hãy nhớ song song hóa việc giải các tác vụ để tránh hết context, sau đó tích lũy tất cả câu trả lời và thực hiện thay đổi vào file ở bước cuối cùng.
+
+## Mẹo để tạo đánh giá chất lượng
+
+1. **Suy nghĩ kỹ và lập kế hoạch trước** khi tạo tác vụ
+2. **Song song hóa khi có cơ hội** để tăng tốc quá trình và quản lý context
+3. **Tập trung vào các use case thực tế** mà con người thực sự muốn hoàn thành
+4. **Tạo câu hỏi thách thức** để kiểm tra giới hạn khả năng của MCP server
+5. **Đảm bảo tính ổn định** bằng cách sử dụng dữ liệu lịch sử và các khái niệm đã đóng
+6. **Xác minh câu trả lời** bằng cách tự mình giải các câu hỏi sử dụng các tool của MCP server
+7. **Lặp lại và tinh chỉnh** dựa trên những gì bạn học được trong quá trình
+
+---
+
+# Chạy các đánh giá
+
+Sau khi tạo file đánh giá, bạn có thể sử dụng bộ khung đánh giá (evaluation harness) được cung cấp để kiểm thử MCP server của mình.
+
+## Thiết lập
+
+1. **Cài đặt các dependency**
+
+   ```bash
+   pip install -r scripts/requirements.txt
+   ```
+
+   Hoặc cài đặt thủ công:
+   ```bash
+   pip install anthropic mcp
+   ```
+
+2. **Thiết lập API Key**
+
+   ```bash
+   export ANTHROPIC_API_KEY=your_api_key_here
+   ```
+
+## Định dạng file đánh giá
+
+File đánh giá dùng định dạng XML với các phần tử `<qa_pair>`:
+
+```xml
+<evaluation>
+   <qa_pair>
+      <question>Find the project created in Q2 2024 with the highest number of completed tasks. What is the project name?</question>
+      <answer>Website Redesign</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Search for issues labeled as "bug" that were closed in March 2024. Which user closed the most issues? Provide their username.</question>
+      <answer>sarah_dev</answer>
+   </qa_pair>
+</evaluation>
+```
+
+## Chạy đánh giá
+
+Script đánh giá (`scripts/evaluation.py`) hỗ trợ ba loại transport:
+
+**Quan trọng:**
+- **transport stdio**: Script đánh giá sẽ tự động khởi chạy và quản lý tiến trình MCP server cho bạn. Không tự chạy server thủ công.
+- **transport sse/http**: Bạn phải khởi động MCP server riêng trước khi chạy đánh giá. Script sẽ kết nối đến server đang chạy sẵn tại URL được chỉ định.
+
+### 1. Server STDIO cục bộ (Local)
+
+Với các MCP server chạy cục bộ (script tự động khởi chạy server):
+
+```bash
+python scripts/evaluation.py \
+  -t stdio \
+  -c python \
+  -a my_mcp_server.py \
+  evaluation.xml
+```
+
+Với biến môi trường:
+```bash
+python scripts/evaluation.py \
+  -t stdio \
+  -c python \
+  -a my_mcp_server.py \
+  -e API_KEY=abc123 \
+  -e DEBUG=true \
+  evaluation.xml
+```
+
+### 2. Server-Sent Events (SSE)
+
+Với các MCP server dựa trên SSE (bạn phải khởi động server trước):
+
+```bash
+python scripts/evaluation.py \
+  -t sse \
+  -u https://example.com/mcp \
+  -H "Authorization: Bearer token123" \
+  -H "X-Custom-Header: value" \
+  evaluation.xml
+```
+
+### 3. HTTP (Streamable HTTP)
+
+Với các MCP server dựa trên HTTP (bạn phải khởi động server trước):
+
+```bash
+python scripts/evaluation.py \
+  -t http \
+  -u https://example.com/mcp \
+  -H "Authorization: Bearer token123" \
+  evaluation.xml
+```
+
+## Tùy chọn dòng lệnh
+
+```
+usage: evaluation.py [-h] [-t {stdio,sse,http}] [-m MODEL] [-c COMMAND]
+                     [-a ARGS [ARGS ...]] [-e ENV [ENV ...]] [-u URL]
+                     [-H HEADERS [HEADERS ...]] [-o OUTPUT]
+                     eval_file
+
+positional arguments:
+  eval_file             Đường dẫn tới file XML đánh giá
+
+optional arguments:
+  -h, --help            Hiển thị thông báo trợ giúp
+  -t, --transport       Loại transport: stdio, sse, hoặc http (mặc định: stdio)
+  -m, --model           Model Claude sử dụng (mặc định: claude-3-7-sonnet-20250219)
+  -o, --output          File đầu ra cho báo cáo (mặc định: in ra stdout)
+
+stdio options:
+  -c, --command         Lệnh để chạy MCP server (ví dụ: python, node)
+  -a, --args            Tham số cho lệnh (ví dụ: server.py)
+  -e, --env             Biến môi trường theo định dạng KEY=VALUE
+
+sse/http options:
+  -u, --url             URL của MCP server
+  -H, --header          HTTP header theo định dạng 'Key: Value'
+```
+
+## Đầu ra
+
+Script đánh giá tạo ra một báo cáo chi tiết gồm:
+
+- **Thống kê tổng hợp**:
+  - Độ chính xác (số đúng/tổng số)
+  - Thời lượng trung bình mỗi tác vụ
+  - Số lần gọi tool trung bình mỗi tác vụ
+  - Tổng số lần gọi tool
+
+- **Kết quả từng tác vụ**:
+  - Prompt và câu trả lời kỳ vọng
+  - Câu trả lời thực tế từ agent
+  - Câu trả lời có đúng hay không (✅/❌)
+  - Thời lượng và chi tiết các lần gọi tool
+  - Tóm tắt của agent về cách tiếp cận
+  - Phản hồi của agent về các tool
+
+### Lưu báo cáo ra file
+
+```bash
+python scripts/evaluation.py \
+  -t stdio \
+  -c python \
+  -a my_server.py \
+  -o evaluation_report.md \
+  evaluation.xml
+```
+
+## Ví dụ quy trình làm việc hoàn chỉnh
+
+Đây là một ví dụ hoàn chỉnh về việc tạo và chạy một đánh giá:
+
+1. **Tạo file đánh giá của bạn** (`my_evaluation.xml`):
+
+```xml
+<evaluation>
+   <qa_pair>
+      <question>Find the user who created the most issues in January 2024. What is their username?</question>
+      <answer>alice_developer</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Among all pull requests merged in Q1 2024, which repository had the highest number? Provide the repository name.</question>
+      <answer>backend-api</answer>
+   </qa_pair>
+   <qa_pair>
+      <question>Find the project that was completed in December 2023 and had the longest duration from start to finish. How many days did it take?</question>
+      <answer>127</answer>
+   </qa_pair>
+</evaluation>
+```
+
+2. **Cài đặt dependency**:
+
+```bash
+pip install -r scripts/requirements.txt
+export ANTHROPIC_API_KEY=your_api_key
+```
+
+3. **Chạy đánh giá**:
+
+```bash
+python scripts/evaluation.py \
+  -t stdio \
+  -c python \
+  -a github_mcp_server.py \
+  -e GITHUB_TOKEN=ghp_xxx \
+  -o github_eval_report.md \
+  my_evaluation.xml
+```
+
+4. **Xem báo cáo** trong `github_eval_report.md` để:
+   - Xem những câu hỏi nào đạt/không đạt
+   - Đọc phản hồi của agent về các tool của bạn
+   - Xác định các khu vực cần cải thiện
+   - Lặp lại và cải tiến thiết kế MCP server của bạn
+
+## Xử lý sự cố
+
+### Lỗi kết nối
+
+Nếu bạn gặp lỗi kết nối:
+- **STDIO**: Kiểm tra lệnh và tham số có chính xác không
+- **SSE/HTTP**: Kiểm tra URL có thể truy cập được và header có chính xác không
+- Đảm bảo mọi API key cần thiết đã được thiết lập trong biến môi trường hoặc header
+
+### Độ chính xác thấp
+
+Nếu nhiều đánh giá thất bại:
+- Xem lại phản hồi của agent cho từng tác vụ
+- Kiểm tra xem mô tả tool có rõ ràng và đầy đủ không
+- Xác minh các tham số đầu vào đã được tài liệu hóa tốt chưa
+- Cân nhắc xem tool có trả về quá nhiều hoặc quá ít dữ liệu không
+- Đảm bảo thông báo lỗi có tính hành động (actionable)
+
+### Vấn đề timeout
+
+Nếu các tác vụ bị timeout:
+- Sử dụng model mạnh hơn (ví dụ: `claude-3-7-sonnet-20250219`)
+- Kiểm tra xem tool có trả về quá nhiều dữ liệu không
+- Xác minh phân trang hoạt động chính xác
+- Cân nhắc đơn giản hóa các câu hỏi phức tạp

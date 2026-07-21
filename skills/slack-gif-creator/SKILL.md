@@ -252,3 +252,256 @@ Be creative! Combine concepts (bouncing + rotating, pulsing + sliding, etc.) and
 ```bash
 pip install pillow imageio numpy
 ```
+
+---
+
+## Bản dịch tiếng Việt
+
+# Slack GIF Creator
+
+Một bộ công cụ cung cấp các tiện ích và kiến thức để tạo GIF động được tối ưu hóa cho Slack.
+
+## Yêu cầu của Slack
+
+**Kích thước:**
+- GIF emoji: 128x128 (khuyến nghị)
+- GIF tin nhắn: 480x480
+
+**Tham số:**
+- FPS: 10-30 (thấp hơn nghĩa là kích thước file nhỏ hơn)
+- Màu sắc: 48-128 (ít hơn = kích thước file nhỏ hơn)
+- Thời lượng: Giữ dưới 3 giây đối với GIF emoji
+
+## Quy trình cốt lõi
+
+```python
+from core.gif_builder import GIFBuilder
+from PIL import Image, ImageDraw
+
+# 1. Tạo builder
+builder = GIFBuilder(width=128, height=128, fps=10)
+
+# 2. Tạo các khung hình
+for i in range(12):
+    frame = Image.new('RGB', (128, 128), (240, 248, 255))
+    draw = ImageDraw.Draw(frame)
+
+    # Vẽ hoạt ảnh của bạn bằng các nguyên hình (primitives) của PIL
+    # (hình tròn, đa giác, đường thẳng, v.v.)
+
+    builder.add_frame(frame)
+
+# 3. Lưu với tối ưu hóa
+builder.save('output.gif', num_colors=48, optimize_for_emoji=True)
+```
+
+## Vẽ đồ họa
+
+### Làm việc với ảnh do người dùng tải lên
+Nếu người dùng tải lên một ảnh, hãy cân nhắc xem họ muốn:
+- **Sử dụng trực tiếp** (ví dụ: "animate this", "split this into frames")
+- **Dùng làm nguồn cảm hứng** (ví dụ: "make something like this")
+
+Tải và làm việc với ảnh bằng PIL:
+```python
+from PIL import Image
+
+uploaded = Image.open('file.png')
+# Sử dụng trực tiếp, hoặc chỉ làm tham chiếu cho màu sắc/phong cách
+```
+
+### Vẽ từ đầu
+Khi vẽ đồ họa từ đầu, hãy dùng các nguyên hình ImageDraw của PIL:
+
+```python
+from PIL import ImageDraw
+
+draw = ImageDraw.Draw(frame)
+
+# Hình tròn/oval
+draw.ellipse([x1, y1, x2, y2], fill=(r, g, b), outline=(r, g, b), width=3)
+
+# Ngôi sao, tam giác, bất kỳ đa giác nào
+points = [(x1, y1), (x2, y2), (x3, y3), ...]
+draw.polygon(points, fill=(r, g, b), outline=(r, g, b), width=3)
+
+# Đường thẳng
+draw.line([(x1, y1), (x2, y2)], fill=(r, g, b), width=5)
+
+# Hình chữ nhật
+draw.rectangle([x1, y1, x2, y2], fill=(r, g, b), outline=(r, g, b), width=3)
+```
+
+**Không nên dùng:** Font emoji (không đáng tin cậy trên các nền tảng khác nhau) hoặc giả định rằng có sẵn đồ họa đóng gói sẵn trong skill này.
+
+### Làm cho đồ họa đẹp mắt hơn
+
+Đồ họa nên trông bóng bẩy và sáng tạo, không nên đơn giản sơ sài. Cách thực hiện như sau:
+
+**Dùng đường nét dày hơn** - Luôn đặt `width=2` trở lên cho viền và đường kẻ. Đường mảnh (width=1) trông giật cục và thiếu chuyên nghiệp.
+
+**Thêm chiều sâu thị giác**:
+- Dùng gradient cho nền (`create_gradient_background`)
+- Xếp lớp nhiều hình để tạo độ phức tạp (ví dụ: một ngôi sao với ngôi sao nhỏ hơn bên trong)
+
+**Làm cho hình dạng thú vị hơn**:
+- Đừng chỉ vẽ một hình tròn trơn - hãy thêm điểm nhấn sáng, vòng tròn, hoặc hoa văn
+- Ngôi sao có thể có hào quang (vẽ các phiên bản lớn hơn, bán trong suốt phía sau)
+- Kết hợp nhiều hình dạng (ngôi sao + lấp lánh, hình tròn + vòng tròn)
+
+**Chú ý đến màu sắc**:
+- Dùng màu sắc rực rỡ, bổ trợ nhau
+- Thêm độ tương phản (viền tối trên hình sáng màu, viền sáng trên hình tối màu)
+- Cân nhắc bố cục tổng thể
+
+**Với các hình dạng phức tạp** (trái tim, bông tuyết, v.v.):
+- Dùng kết hợp đa giác và hình elip
+- Tính toán các điểm cẩn thận để đảm bảo đối xứng
+- Thêm chi tiết (trái tim có thể có đường cong ánh sáng, bông tuyết có các nhánh phức tạp)
+
+Hãy sáng tạo và tỉ mỉ! Một GIF Slack tốt phải trông bóng bẩy, không giống như đồ họa placeholder.
+
+## Các tiện ích có sẵn
+
+### GIFBuilder (`core.gif_builder`)
+Lắp ráp các khung hình và tối ưu hóa cho Slack:
+```python
+builder = GIFBuilder(width=128, height=128, fps=10)
+builder.add_frame(frame)  # Thêm một Image của PIL
+builder.add_frames(frames)  # Thêm danh sách các khung hình
+builder.save('out.gif', num_colors=48, optimize_for_emoji=True, remove_duplicates=True)
+```
+
+### Bộ kiểm định (`core.validators`)
+Kiểm tra xem GIF có đáp ứng yêu cầu của Slack không:
+```python
+from core.validators import validate_gif, is_slack_ready
+
+# Kiểm định chi tiết
+passes, info = validate_gif('my.gif', is_emoji=True, verbose=True)
+
+# Kiểm tra nhanh
+if is_slack_ready('my.gif'):
+    print("Ready!")
+```
+
+### Hàm easing (`core.easing`)
+Chuyển động mượt mà thay vì tuyến tính:
+```python
+from core.easing import interpolate
+
+# Tiến trình từ 0.0 đến 1.0
+t = i / (num_frames - 1)
+
+# Áp dụng easing
+y = interpolate(start=0, end=400, t=t, easing='ease_out')
+
+# Có sẵn: linear, ease_in, ease_out, ease_in_out,
+#           bounce_out, elastic_out, back_out
+```
+
+### Trợ giúp khung hình (`core.frame_composer`)
+Các hàm tiện lợi cho các nhu cầu phổ biến:
+```python
+from core.frame_composer import (
+    create_blank_frame,         # Nền màu đơn sắc
+    create_gradient_background,  # Gradient theo chiều dọc
+    draw_circle,                # Hàm hỗ trợ vẽ hình tròn
+    draw_text,                  # Vẽ chữ đơn giản
+    draw_star                   # Ngôi sao 5 cánh
+)
+```
+
+## Các khái niệm hoạt ảnh
+
+### Rung/Lắc (Shake/Vibrate)
+Dịch chuyển vị trí đối tượng theo dao động:
+- Dùng `math.sin()` hoặc `math.cos()` với chỉ số khung hình
+- Thêm các biến thiên ngẫu nhiên nhỏ để tạo cảm giác tự nhiên
+- Áp dụng cho vị trí x và/hoặc y
+
+### Đập nhịp/Nhịp tim (Pulse/Heartbeat)
+Thay đổi kích thước đối tượng theo nhịp điệu:
+- Dùng `math.sin(t * frequency * 2 * math.pi)` để tạo nhịp mượt mà
+- Đối với nhịp tim: hai lần đập nhanh rồi tạm dừng (điều chỉnh sóng sin)
+- Thu phóng trong khoảng 0.8 đến 1.2 so với kích thước gốc
+
+### Nảy (Bounce)
+Đối tượng rơi xuống và nảy lên:
+- Dùng `interpolate()` với `easing='bounce_out'` khi tiếp đất
+- Dùng `easing='ease_in'` khi rơi (tăng tốc)
+- Áp dụng trọng lực bằng cách tăng vận tốc y mỗi khung hình
+
+### Xoay (Spin/Rotate)
+Xoay đối tượng quanh tâm:
+- PIL: `image.rotate(angle, resample=Image.BICUBIC)`
+- Để tạo hiệu ứng lắc lư: dùng sóng sin cho góc thay vì tuyến tính
+
+### Mờ dần vào/ra (Fade In/Out)
+Xuất hiện hoặc biến mất dần dần:
+- Tạo ảnh RGBA, điều chỉnh kênh alpha
+- Hoặc dùng `Image.blend(image1, image2, alpha)`
+- Fade in: alpha từ 0 đến 1
+- Fade out: alpha từ 1 đến 0
+
+### Trượt (Slide)
+Di chuyển đối tượng từ ngoài khung hình vào vị trí:
+- Vị trí bắt đầu: nằm ngoài ranh giới khung hình
+- Vị trí kết thúc: vị trí đích
+- Dùng `interpolate()` với `easing='ease_out'` để dừng mượt mà
+- Để tạo hiệu ứng vượt quá rồi quay lại: dùng `easing='back_out'`
+
+### Thu phóng (Zoom)
+Thu phóng và định vị cho hiệu ứng zoom:
+- Zoom in: thu phóng từ 0.1 đến 2.0, cắt phần trung tâm
+- Zoom out: thu phóng từ 2.0 đến 1.0
+- Có thể thêm hiệu ứng mờ chuyển động (motion blur) để tăng kịch tính (bộ lọc PIL)
+
+### Nổ/Tung mảnh (Explode/Particle Burst)
+Tạo các hạt tỏa ra ngoài:
+- Sinh ra các hạt với góc và vận tốc ngẫu nhiên
+- Cập nhật từng hạt: `x += vx`, `y += vy`
+- Thêm trọng lực: `vy += gravity_constant`
+- Làm mờ dần các hạt theo thời gian (giảm alpha)
+
+## Chiến lược tối ưu hóa
+
+Chỉ khi được yêu cầu giảm kích thước file, hãy áp dụng một vài phương pháp sau:
+
+1. **Ít khung hình hơn** - Giảm FPS (10 thay vì 20) hoặc rút ngắn thời lượng
+2. **Ít màu hơn** - `num_colors=48` thay vì 128
+3. **Kích thước nhỏ hơn** - 128x128 thay vì 480x480
+4. **Loại bỏ trùng lặp** - `remove_duplicates=True` trong save()
+5. **Chế độ emoji** - `optimize_for_emoji=True` tự động tối ưu hóa
+
+```python
+# Tối ưu hóa tối đa cho emoji
+builder.save(
+    'emoji.gif',
+    num_colors=48,
+    optimize_for_emoji=True,
+    remove_duplicates=True
+)
+```
+
+## Triết lý
+
+Skill này cung cấp:
+- **Kiến thức**: Yêu cầu của Slack và các khái niệm hoạt ảnh
+- **Tiện ích**: GIFBuilder, các bộ kiểm định, hàm easing
+- **Sự linh hoạt**: Tạo logic hoạt ảnh bằng các nguyên hình của PIL
+
+Skill này KHÔNG cung cấp:
+- Các mẫu hoạt ảnh cứng nhắc hoặc hàm dựng sẵn
+- Kết xuất font emoji (không đáng tin cậy trên các nền tảng khác nhau)
+- Một thư viện đồ họa đóng gói sẵn tích hợp trong skill
+
+**Lưu ý về ảnh người dùng tải lên**: Skill này không bao gồm đồ họa dựng sẵn, nhưng nếu người dùng tải lên một ảnh, hãy dùng PIL để tải và làm việc với nó - diễn giải theo yêu cầu của họ xem họ muốn dùng trực tiếp hay chỉ làm nguồn cảm hứng.
+
+Hãy sáng tạo! Kết hợp các khái niệm (nảy + xoay, đập nhịp + trượt, v.v.) và tận dụng toàn bộ khả năng của PIL.
+
+## Các phụ thuộc
+
+```bash
+pip install pillow imageio numpy
+```

@@ -236,3 +236,233 @@ ls -1 "$PWD"/slide-*.jpg
 ## Dependencies
 
 `pptxgenjs` (npm, preinstalled — install only if `require('pptxgenjs')` fails) · `markitdown[pptx]`, `Pillow`, `defusedxml`, `lxml` (pip — text dump, thumbnail, clean, validate) · LibreOffice (`soffice`, auto-configured for sandboxed environments via `scripts/office/soffice.py`) · `pdftoppm` (Poppler)
+
+---
+
+## Bản dịch tiếng Việt
+
+# Tạo, chỉnh sửa và phân tích PPTX
+
+Một file `.pptx` là một kho lưu trữ ZIP chứa các file XML. Chọn cách tiếp cận theo tác vụ:
+
+| Tác vụ | Cách tiếp cận |
+|---|---|
+| **Tạo** một deck mới | Viết một script `pptxgenjs` — xem các lưu ý bên dưới |
+| **Chỉnh sửa** một deck có sẵn, hoặc dựng từ template | giải nén (unzip) → chỉnh sửa `ppt/slides/slideN.xml` → nén lại (zip) |
+| **Đọc** nội dung | `markitdown deck.pptx` (mỗi khối tương ứng một slide dưới các dấu `<!-- Slide number: N -->`); dạng lưới trực quan: `python scripts/thumbnail.py deck.pptx` |
+
+## Các Script
+
+Đường dẫn tương đối so với thư mục của skill này. Mọi thứ khác là Python, `node`, hoặc shell thông thường.
+
+| Script | Chức năng |
+|---|---|
+| `scripts/thumbnail.py deck.pptx [prefix]` | Tạo lưới có nhãn cho từng slide, dùng để chọn layout template. Chỉ dùng cho `.pptx`. Truyền `prefix` — mặc định là `thumbnails`, sẽ ghi đè lưới của bất kỳ deck nào khác đã xử lý trong cùng thư mục |
+| `scripts/add_slide.py unpacked/ slide2.xml [--after slideN.xml]` | Nhân bản một slide (hoặc một `slideLayoutN.xml`) cùng toàn bộ công việc đăng ký cần thiết cho package. Cũng nhận trực tiếp file `.pptx` với `-o out.pptx` |
+| `scripts/clean.py unpacked/` | Xóa các slide, media, và rels không còn được tham chiếu. Chạy **sau khi** `<p:sldIdLst>` đã hoàn thiện |
+| `scripts/office/validate.py deck.pptx [--original src.pptx]` | Kiểm tra schema, quan hệ (relationship), content-type, biểu đồ và slide; mỗi lỗi đều nêu rõ cách khắc phục. Truyền `--original` cho bất kỳ deck nào bắt nguồn từ template — nó lấy schema check của template làm mốc so sánh, để các lỗi XSD vốn có của template không bị hiểu nhầm là lỗi do bạn gây ra |
+| `scripts/office/soffice.py --headless --convert-to pdf deck.pptx` | Wrapper cho LibreOffice — chạy `soffice` trần sẽ bị treo trong sandbox này |
+
+## Tạo bằng pptxgenjs — các lưu ý cần tránh
+
+`pptxgenjs` đã được cài đặt sẵn — đừng chạy `npm install` trước; hãy viết script và `require('pptxgenjs')` trực tiếp. Chỉ khi require đó thất bại: `npm install pptxgenjs`. Model đã biết API này; đây là những cạm bẫy thường gặp:
+
+- **Đặt `pres.layout` trước khi thêm slide.** Canvas mặc định là `LAYOUT_16x9` = **10" × 5.625"**, không phải rộng 13.3". Tọa độ vượt quá cạnh vẫn được ghi, không bị cắt (clamp) — hình đơn giản là không hiện trên slide. (`LAYOUT_WIDE` là 13.3" × 7.5".)
+- **Màu hex: không bao giờ dùng `#`, không bao giờ dùng 8 ký tự số.** `color: "FF0000"`. Cả `"#FF0000"` lẫn alpha nhúng trong hex (`"00000020"`) đều **làm hỏng file**. Để tạo độ trong suốt: dùng `transparency: 0-100` cho fill và ảnh, `opacity: 0.0-1.0` cho shadow — mỗi tham số bị bỏ qua âm thầm nếu dùng sai chỗ.
+- **pptxgenjs thay đổi (mutate) đối tượng option tại chỗ** (chuyển giá trị sang EMU ngay lần dùng đầu tiên). Không bao giờ dùng chung một đối tượng `shadow`/options cho hai lệnh gọi `add*` — hãy tạo một đối tượng mới mỗi lần.
+- **`offset` của shadow phải ≥ 0** — offset âm sẽ làm hỏng file. Để đổ bóng hướng lên trên, dùng `angle: 270` với offset dương.
+- **`letterSpacing` bị bỏ qua âm thầm** — tùy chọn thực sự là `charSpacing`.
+- **Danh sách:** dùng `bullet: true` cho từng mục, không bao giờ gõ ký tự `•` trực tiếp (sẽ hiển thị bullet kép). Đặt `breakLine: true` cho mọi phần tử mảng trừ phần tử cuối. Giãn cách các đoạn có bullet bằng `paraSpaceAfter`, không dùng `lineSpacing` (sẽ tạo khoảng trống quá lớn).
+- **Mỗi file đầu ra dùng một `new pptxgen()` riêng** — không bao giờ dùng lại một instance.
+- **`rectRadius` chỉ hoạt động trên `ROUNDED_RECTANGLE`**, không phải `RECTANGLE`.
+- **Không hỗ trợ fill gradient** — hãy dùng ảnh gradient làm nền thay thế.
+- **Text box có padding nội bộ tích hợp sẵn** — đặt `margin: 0` bất cứ khi nào văn bản cần căn thẳng hàng với một hình, đường kẻ, hoặc icon ở cùng tọa độ x.
+- **Ghi chú thuyết trình (speaker notes) đặt trong `slide.addNotes("...")`** (văn bản thuần, một lần cho mỗi slide), không bao giờ đặt trong text box trên slide.
+- **Giữ biểu đồ ở dạng native.** Dùng `addChart()` cho mọi thứ PowerPoint có thể vẽ biểu đồ (truyền một mảng `{type, data, options}` cho biểu đồ kết hợp). Với các tính năng native của PowerPoint mà thư viện không hỗ trợ (đường xu hướng, thanh sai số), hãy tự tính toán chuỗi dữ liệu bổ sung hoặc xử lý hậu kỳ OOXML đã sinh ra — không quay về dùng ảnh render. Chỉ những loại biểu đồ mà PowerPoint không có dạng native (Sankey, network, chord) mới đưa vào dưới dạng ảnh.
+- **Biểu đồ mặc định hiển thị trơ trụi** — không tiêu đề, không nhãn dữ liệu, bảng màu lỗi thời. Hãy đặt `showTitle` + `title`, `showValue: true` + `dataLabelPosition`, `chartColors: [...]` theo bảng màu của bạn, và làm dịu khung biểu đồ (`catAxisLabelColor`/`valAxisLabelColor`, `valGridLine: { color, size }`, `catGridLine: { style: "none" }`, `showLegend: false` cho chuỗi đơn).
+- **Trên biểu đồ cột hoặc thanh xếp chồng (stacked), `dataLabelPosition` phải là `ctr`, `inEnd`, hoặc `inBase`.** `outEnd` sẽ **làm hỏng file**.
+- **Một chuỗi combo dùng `secondaryValAxis`/`secondaryCatAxis` cần cả `valAxes` và `catAxes` trong option của biểu đồ, mỗi loại hai mục.** Thiếu chúng, pptxgenjs sẽ ghi ra các *id* trục mà nó chưa từng khai báo, và PowerPoint sẽ **loại bỏ biểu đồ đó** và báo file bị hỏng. Chỉ cung cấp `valAxes` là chưa đủ.
+- **Sau khi `writeFile()`, chạy `python scripts/office/validate.py deck.pptx`.** Nó sẽ báo hai lỗi biểu đồ nêu trên cùng các lỗi slide-XML mà PowerPoint từ chối, và nêu rõ cách khắc phục từng lỗi. Hãy sửa trong generator của bạn, không chỉnh tay trên XML đã đóng gói.
+- **Không bao giờ đảo thứ tự các phần tử con của `<p:presentation>`.** pptxgenjs ghi `<p:notesMasterIdLst>` ngay sau `<p:sldIdLst>` và trỏ cả hai master vào cùng một theme part. PowerPoint đọc điều này bình thường — di chuyển phần tử đi và cùng deck đó sẽ không mở được nữa.
+- **Icon:** render `react-icons` thành SVG (`ReactDOMServer.renderToStaticMarkup`), rasterize bằng `sharp` ở độ phân giải ≥256px, và chèn vào qua `addImage({ data: "image/png;base64," + buf.toString("base64") })` — tiền tố `image/png;base64,` là bắt buộc (`react-icons`, `react`, `react-dom`, và `sharp` đã được cài sẵn — chỉ `npm install react-icons react react-dom sharp` nếu require thất bại).
+
+## Chỉnh sửa deck và template có sẵn
+
+Chọn layout trước: `python scripts/thumbnail.py template.pptx template-thumbs` tạo ra một lưới có nhãn cho mọi slide và in ra (các) file đã tạo — `template-thumbs.jpg`, chia thành `template-thumbs-N.jpg` nếu vượt quá 12 slide. **Luôn truyền tham số thứ hai đó, đặt tên theo deck.** Nó mặc định là `thumbnails`, nên hai deck được tạo thumbnail trong cùng một thư mục sẽ âm thầm ghi đè lưới của nhau — lưới của deck đầu tiên đơn giản là biến mất (chỉ dùng để phân tích template — QA trực quan cần bản render độ phân giải đầy đủ từ [Converting to Images](#converting-to-images); nó chỉ chấp nhận `.pptx`, nên hãy copy `.potx` sang tên `.pptx` trước). Dùng công cụ này cùng `markitdown` để ánh xạ từng phần nội dung vào một slide template, và đa dạng hóa layout — đừng đặt mọi phần nội dung vào cùng một slide dạng tiêu đề-và-bullet.
+
+```bash
+python3 -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall('unpacked')" deck.pptx
+python scripts/add_slide.py unpacked/ slide2.xml --after slide2.xml   # nhân bản một slide (hoặc slideLayoutN.xml); in ra đường dẫn của slide mới
+# sắp xếp lại / xóa slide = chỉnh sửa <p:sldIdLst> trong ppt/presentation.xml
+python scripts/clean.py unpacked/                                     # sau khi xóa: loại bỏ slide, media, rels mồ côi
+# chỉnh sửa nội dung slide trong ppt/slides/slideN.xml
+(cd unpacked && rm -f ../out.pptx && zip -Xr ../out.pptx .)           # nén từ BÊN TRONG thư mục; xóa trước, nếu không các phần đã xóa vẫn còn sót lại
+python scripts/office/validate.py out.pptx --original deck.pptx
+```
+
+- **Làm mọi thay đổi cấu trúc — thêm, xóa, sắp xếp lại — trước khi chỉnh sửa nội dung của bất kỳ slide nào.** `add_slide.py` sao chép file slide nguyên văn, nên nhân bản sau khi đã chỉnh sửa sẽ nhân bản cả nội dung đã sửa; và `clean.py` sẽ xóa bất kỳ slide nào thiếu trong `<p:sldIdLst>`, kể cả slide bạn vừa viết.
+- **Không bao giờ sao chép file slide bằng tay** — `add_slide.py` thực hiện mọi việc đăng ký mà một slide mới cần và báo cáo những gì nó đã tạo (`Created ppt/slides/slide17.xml from slide2.xml`). Nó cũng hoạt động trực tiếp trên file: `add_slide.py deck.pptx slide2.xml -o out.pptx` — **hãy truyền `-o`, nếu không nó sẽ ghi đè deck gốc tại chỗ.** Một slide được nhân bản vẫn *tham chiếu* đến các phần biểu đồ/SmartArt/đối tượng nhúng của slide gốc thay vì nhân bản chúng, nên chỉnh sửa biểu đồ của một slide sẽ làm thay đổi cả slide kia.
+- **Nếu dùng `python-pptx`**, có ba điều nó không làm được: nhân bản một slide (điểm vào duy nhất của nó là `add_slide(layout)`), giữ định dạng khi gán `text_frame.text = "..."` (thao tác này sẽ gộp đoạn văn thành một run không có định dạng — hãy gán `run.text` thay vào đó), hoặc đọc SVG/EMF mà hầu hết đồ họa template sử dụng (`add_picture` sẽ ném lỗi `UnidentifiedImageError`).
+- File `.ppt` cũ phải được chuyển đổi trước: `python scripts/office/soffice.py --headless --convert-to pptx file.ppt`. Template `.potx` giải nén và nén lại giống hệt nhau — giữ nguyên phần mở rộng `.potx` cho file đầu ra.
+- Để tái sử dụng một icon hoặc ảnh trong template, hãy nhân bản một slide hoặc layout đã có sẵn nó.
+
+Khi điền nội dung vào một template:
+
+- Nếu bạn viết script biến đổi XML, hãy parse bằng `defusedxml.minidom` — chuyển đổi qua lại OOXML bằng `xml.etree.ElementTree` sẽ viết lại tiền tố namespace và làm hỏng deck.
+- **Slot của template ≠ số lượng mục nguồn.** Nếu template hiển thị 4 thành viên nhóm mà bạn chỉ có 3, hãy xóa toàn bộ nhóm của thành viên thứ 4 (ảnh + text box), không chỉ xóa text của nó — sau đó kiểm tra các yếu tố hình ảnh mồ côi trong bước QA.
+- Mỗi mục danh sách dùng một `<a:p>` — không bao giờ nối các mục thành một đoạn văn duy nhất. Sao chép `<a:pPr>` liền kề để giữ khoảng cách, và đặt `b="1"` trên `<a:rPr>` của tiêu đề, tiêu đề mục, và nhãn nội tuyến (`Status:`, `Owner:`).
+- Để bullet kế thừa từ layout; chỉ thêm `<a:buChar>`, `<a:buAutoNum>` (đánh số), hoặc `<a:buNone>` để ghi đè — không bao giờ gõ ký tự `•` trực tiếp trong text.
+- Văn bản có khoảng trắng đầu hoặc cuối cần `xml:space="preserve"` trên `<a:t>` của nó.
+
+## Ý tưởng thiết kế
+
+**Đừng tạo slide nhàm chán.** Bullet đơn giản trên nền trắng sẽ không gây ấn tượng với ai cả. Hãy cân nhắc các ý tưởng trong danh sách này cho mỗi slide.
+
+### Trước khi bắt đầu
+
+- **Chọn bảng màu táo bạo, phù hợp với nội dung**: Bảng màu phải cảm giác như được thiết kế RIÊNG cho chủ đề này. Nếu đổi màu của bạn sang một bài thuyết trình hoàn toàn khác mà vẫn "ổn", thì lựa chọn của bạn chưa đủ cụ thể.
+- **Ưu thế thay vì cân bằng**: Một màu nên chiếm ưu thế (60-70% trọng lượng thị giác), với 1-2 tông màu hỗ trợ và một điểm nhấn sắc nét. Không bao giờ cho tất cả các màu trọng lượng ngang nhau.
+- **Tương phản tối/sáng**: Nền tối cho slide tiêu đề + kết luận, nền sáng cho nội dung (cấu trúc kiểu "bánh sandwich"). Hoặc cam kết dùng nền tối xuyên suốt để tạo cảm giác cao cấp.
+- **Cam kết với một họa tiết thị giác**: Chọn MỘT yếu tố đặc trưng và lặp lại nó — khung ảnh bo tròn, icon trong vòng tròn màu. Duy trì nó xuyên suốt mọi slide. **Không dùng thanh màu hoặc sọc điểm nhấn làm họa tiết** (xem danh sách Tránh).
+
+### Bảng màu
+
+Chọn màu phù hợp với chủ đề — đừng mặc định dùng màu xanh dương chung chung. Dùng các bảng màu sau làm cảm hứng:
+
+| Chủ đề | Chính | Phụ | Điểm nhấn |
+|-------|---------|-----------|--------|
+| **Midnight Executive** | `1E2761` (xanh navy) | `CADCFC` (xanh băng) | `FFFFFF` (trắng) |
+| **Forest & Moss** | `2C5F2D` (xanh rừng) | `97BC62` (rêu) | `F5F5F5` (kem) |
+| **Coral Energy** | `F96167` (san hô) | `F9E795` (vàng gold) | `2F3C7E` (navy) |
+| **Warm Terracotta** | `B85042` (đất nung) | `E7E8D1` (cát) | `A7BEAE` (xanh xô thơm) |
+| **Ocean Gradient** | `065A82` (xanh biển sâu) | `1C7293` (xanh ngọc) | `21295C` (xanh nửa đêm) |
+| **Charcoal Minimal** | `36454F` (than chì) | `F2F2F2` (trắng ngà) | `212121` (đen) |
+| **Teal Trust** | `028090` (xanh ngọc) | `00A896` (xanh bọt biển) | `02C39A` (bạc hà) |
+| **Berry & Cream** | `6D2E46` (mọng đỏ) | `A26769` (hồng phấn bụi) | `ECE2D0` (kem) |
+| **Sage Calm** | `84B59F` (xô thơm) | `69A297` (bạch đàn) | `50808E` (xám đá) |
+| **Cherry Bold** | `990011` (đỏ anh đào) | `FCF6F5` (trắng ngà) | `2F3C7E` (navy) |
+
+### Cho mỗi slide
+
+**Mỗi slide cần một yếu tố hình ảnh** — ảnh, biểu đồ, icon, hoặc hình khối. Slide chỉ có chữ sẽ dễ bị quên.
+
+**Các tùy chọn bố cục:**
+- Hai cột (chữ bên trái, minh họa bên phải)
+- Dòng icon + chữ (icon trong vòng tròn màu, tiêu đề đậm, mô tả bên dưới)
+- Lưới 2x2 hoặc 2x3 (ảnh ở một bên, lưới các khối nội dung ở bên kia)
+- Ảnh tràn nửa trang (toàn bộ bên trái hoặc phải) với nội dung chồng lên
+
+**Hiển thị dữ liệu:**
+- Số liệu nổi bật lớn (số lớn 60-72pt với nhãn nhỏ bên dưới)
+- Cột so sánh (trước/sau, ưu/nhược điểm, các phương án song song)
+- Dòng thời gian hoặc luồng quy trình (các bước đánh số, mũi tên)
+
+**Điểm nhấn thị giác:**
+- Icon trong các vòng tròn màu nhỏ cạnh tiêu đề mục
+- Chữ nghiêng làm điểm nhấn cho số liệu chính hoặc khẩu hiệu
+
+### Typography (Kiểu chữ)
+
+**Tên font bạn viết vào file .pptx được render bởi PowerPoint của người dùng, không phải bởi môi trường này.** QA trực quan của bạn render qua LibreOffice, phần mềm này sẽ thay thế các font nó không có — và với một số font, font thay thế có độ rộng khác, nên bản xem trước QA của bạn có thể hiển thị tràn chữ (hoặc vừa khít) khác với deck thật. Để giữ QA của bạn đáng tin cậy:
+
+- **Font an toàn** (render đúng độ rộng trong QA *và* có sẵn trong Office): **Arial, Calibri, Cambria, Times New Roman, Courier New, Bookman Old Style, Century Schoolbook**. Dùng các font này cho phần thân văn bản và bất cứ nơi nào độ vừa khít quan trọng.
+- **Tiêu đề có cá tính mà không có rủi ro QA**: kết hợp một font serif tiêu đề trong danh sách an toàn (Cambria, Bookman Old Style, Century Schoolbook) với một font sans thân bài an toàn (Calibri hoặc Arial). Bạn có được sự tương phản thị giác mà vẫn giữ được khả năng kiểm tra tràn chữ đáng tin cậy.
+- **Nếu người dùng yêu cầu font ngoài danh sách an toàn** (ví dụ Georgia hoặc Trebuchet MS): dùng nó ở nơi người dùng yêu cầu, nhưng đặt kích thước các khung chứa đó dư ra thêm (~10%) và đừng tin vào việc QA kiểm tra độ vừa khít chữ trên các phần tử đó — bản xem trước của font đó chỉ là ước lượng. Nếu người dùng không chỉ định, ưu tiên font trong danh sách an toàn cho phần thân văn bản.
+- **Font QA không đáng tin cậy** (font thay thế có độ rộng khác — kiểm tra tràn chữ có thể sai): Georgia, Trebuchet MS, Impact, Arial Black, Garamond, Consolas, Palatino Linotype. Việc thay thế Calibri Light thay đổi tùy môi trường; coi như không đáng tin cậy cho QA. Được dùng cho tiêu đề/điểm nhấn nếu có khoảng dư; đừng tin QA về độ vừa khít chữ trên các font này.
+- **Không bao giờ mặc định dùng Aptos** — font mặc định của Office sau 2023 không có font thay thế tương thích về độ đo ở đây *và* cũng không có trong các bản Office cũ hơn, nên không đáng tin cậy ở cả hai phía.
+
+| Phần tử | Kích thước |
+|---------|------|
+| Tiêu đề slide | 36-44pt đậm |
+| Tiêu đề mục | 20-24pt đậm |
+| Văn bản thân bài | 14-16pt |
+| Chú thích | 10-12pt màu nhạt |
+
+### Khoảng cách
+
+- Lề tối thiểu 0.5"
+- Khoảng cách 0.3-0.5" giữa các khối nội dung
+- Để lại khoảng thở — đừng lấp đầy từng inch
+
+### Tránh (Các lỗi thường gặp)
+
+- **Đừng lặp lại cùng một layout** — đa dạng hóa cột, thẻ, và số liệu nổi bật qua các slide
+- **Đừng căn giữa văn bản thân bài** — căn trái đoạn văn và danh sách; chỉ căn giữa tiêu đề
+- **Đừng tiết kiệm độ tương phản kích thước** — tiêu đề cần 36pt+ để nổi bật so với thân bài 14-16pt
+- **Đừng mặc định dùng màu xanh dương** — chọn màu phản ánh đúng chủ đề cụ thể
+- **Đừng trộn lẫn khoảng cách một cách tùy tiện** — chọn khoảng cách 0.3" hoặc 0.5" và dùng nhất quán
+- **Đừng chỉ tạo phong cách cho một slide rồi để phần còn lại đơn giản** — cam kết hoàn toàn hoặc giữ đơn giản xuyên suốt
+- **Đừng tạo slide chỉ có chữ** — thêm ảnh, icon, biểu đồ, hoặc yếu tố hình ảnh; tránh chỉ có tiêu đề + bullet đơn thuần
+- **Đừng quên padding của text box** — khi căn chỉnh dòng hoặc hình với mép chữ, đặt `margin: 0` trên text box hoặc bù trừ hình để tính đến padding
+- **Đừng dùng các yếu tố tương phản thấp** — icon VÀ chữ cần độ tương phản mạnh với nền; tránh chữ sáng trên nền sáng hoặc chữ tối trên nền tối
+- **KHÔNG BAO GIỜ dùng đường kẻ điểm nhấn dưới tiêu đề** — đây là đặc điểm nhận diện của slide do AI tạo ra; hãy dùng khoảng trắng hoặc màu nền thay thế
+- **KHÔNG BAO GIỜ thêm thanh màu trang trí hoặc sọc điểm nhấn** — bao gồm: thanh header/footer trải dài toàn bộ chiều rộng slide, sọc dọc bên hông slide, sọc điểm nhấn mỏng dọc theo một cạnh của thẻ hoặc khối nội dung, và "viền một cạnh" trên hình chữ nhật. Những thứ này đọc như là chi tiết lấp đầy do AI tạo. Nếu muốn làm nổi bật một thẻ, hãy dùng sắc thái nền nhẹ, đổ bóng, hoặc icon — không dùng sọc cạnh.
+- **Đừng mặc định dùng nền màu kem/be** — khi không có yêu cầu về nền cụ thể, dùng trắng (`FFFFFF`) hoặc bảng màu thương hiệu của người dùng; tránh các màu nền trung tính ấm mặc định như `F5F5DC`, `FAF0E6`, `FAEBD7`, `FFF8E1`
+- **Đừng để chữ tràn ra ngoài hình chứa** — nếu chữ không vừa, giảm cỡ chữ, chia sang nhiều slide, hoặc mở rộng khung chứa; không bao giờ để nội dung bị cắt cụt hoặc tràn ra ngoài ranh giới
+
+## QA (Bắt buộc)
+
+Bản render đầu tiên của bạn thường có vài lỗi thực sự — chồng lấp, tràn chữ, lệch căn chỉnh. Hãy tìm và sửa chúng, chỉ render lại các slide đã thay đổi, rồi dừng lại.
+
+### QA Nội dung
+
+```bash
+markitdown output.pptx
+```
+
+Kiểm tra nội dung thiếu, lỗi chính tả, sai thứ tự.
+
+**Khi dùng template, kiểm tra văn bản placeholder còn sót lại:**
+
+```bash
+markitdown output.pptx | grep -iE "\bx{3,}\b|lorem|ipsum|\bTODO|\[insert|this.*(page|slide).*layout"
+```
+
+Nếu grep trả về kết quả, hãy sửa trước khi tuyên bố hoàn thành.
+
+### QA File (bắt buộc)
+
+```bash
+python scripts/office/validate.py output.pptx                      # dựng từ đầu
+python scripts/office/validate.py output.pptx --original src.pptx  # dựng từ template
+```
+
+**Nếu deck bắt nguồn từ template, luôn truyền `--original`.** Bản thân một template có thể chứa các phần bị XSD từ chối, nên chạy trần có thể báo lỗi bạn không hề gây ra — và một lỗi thực sự có thể ẩn giữa chúng. `--original` lấy các kiểm tra schema và slide làm mốc so sánh với template, ẩn đi những lỗi template vốn đã có sẵn. Các kiểm tra cấu trúc — quan hệ, content type, biểu đồ — bỏ qua `--original` và luôn báo cáo các vấn đề kế thừa từ template, nên hãy tự đánh giá chúng theo giá trị riêng.
+
+pptxgenjs tạo ra XML biểu đồ mà PowerPoint từ chối mở, trong khi mọi công cụ khác đều chấp nhận: python-pptx mở được các deck đó, LibreOffice render được, XSD cũng chấp nhận. Mỗi lỗi đều nêu rõ cách khắc phục. Hãy sửa trong generator và dựng lại.
+
+### QA Trực quan
+
+Chuyển các slide thành ảnh (xem [Converting to Images](#converting-to-images)) và kiểm tra từng ảnh một. Sau khi nhìn chằm chằm vào code tạo ra chúng, bạn thường có xu hướng thấy những gì mình mong đợi thay vì những gì thực sự được render, vì vậy hãy nhìn ảnh với con mắt mới (một subagent làm việc này khá tốt nếu bạn có). Các lỗi mà người dùng có thể nhìn thấy cần chú ý:
+
+- **Tràn chữ hoặc chữ bị cắt tại ranh giới hộp hoặc slide — kiểm tra điều này trước tiên.** Đây là lỗi phổ biến nhất và luôn dễ nhận thấy đối với người dùng. (Với một font mà công cụ xem trước render không đáng tin cậy theo mục Typography, bản xem trước chỉ là ước lượng: hãy tin vào khoảng dư ~10% bạn đã để, không phải vẻ vừa khít bề ngoài của nó.)
+- Các yếu tố chồng lấp (chữ xuyên qua hình, đường kẻ xuyên qua chữ, các phần tử xếp chồng)
+- Trích dẫn nguồn hoặc footer va chạm với nội dung phía trên
+- Các yếu tố quá gần nhau (khoảng cách < 0.3") hoặc thẻ/mục gần chạm nhau
+- Khoảng cách không đều (một vùng trống lớn ở chỗ này, chật chội ở chỗ khác)
+- Lề không đủ so với mép slide (< 0.5")
+- Cột hoặc các yếu tố tương tự không căn chỉnh nhất quán
+- Chữ độ tương phản thấp (ví dụ: chữ xám nhạt trên nền màu kem)
+- Trang trí của template bị lệch vị trí sau khi thay thế văn bản — ví dụ: đường gạch chân tiêu đề được định vị cho một dòng, nhưng tiêu đề thay thế lại xuống hai dòng
+- Icon độ tương phản thấp (ví dụ: icon tối trên nền tối mà không có vòng tròn tương phản)
+- Text box quá hẹp gây xuống dòng quá mức
+- Nội dung placeholder còn sót lại
+
+## Chuyển đổi sang ảnh
+
+Chuyển bài thuyết trình thành các ảnh slide riêng lẻ để kiểm tra trực quan:
+
+```bash
+python scripts/office/soffice.py --headless --convert-to pdf output.pptx
+rm -f slide-*.jpg
+pdftoppm -jpeg -r 150 output.pdf slide
+ls -1 "$PWD"/slide-*.jpg
+```
+
+**Truyền các đường dẫn tuyệt đối được in ra ở trên trực tiếp vào công cụ xem.** Lệnh `rm` xóa ảnh cũ từ các lần chạy trước. `pdftoppm` tự động thêm số 0 phía trước dựa trên số trang: `slide-1.jpg` cho deck dưới 10 trang, `slide-01.jpg` cho 10-99, `slide-001.jpg` cho 100+.
+
+**Sau khi sửa, chạy lại cả bốn lệnh trên** — file PDF phải được tạo lại từ file `.pptx` đã chỉnh sửa trước khi `pdftoppm` có thể phản ánh các thay đổi của bạn.
+
+## Các phụ thuộc
+
+`pptxgenjs` (npm, đã cài sẵn — chỉ cài nếu `require('pptxgenjs')` thất bại) · `markitdown[pptx]`, `Pillow`, `defusedxml`, `lxml` (pip — dùng để xuất text, tạo thumbnail, dọn dẹp, kiểm định) · LibreOffice (`soffice`, tự động cấu hình cho môi trường sandbox qua `scripts/office/soffice.py`) · `pdftoppm` (Poppler)

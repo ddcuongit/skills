@@ -392,3 +392,400 @@ client.beta.sessions.resources.update(
   authorization_token: "ghp_your_new_github_token"
 )
 ```
+
+---
+
+## Bản dịch tiếng Việt
+
+> **Các binding không được trình bày ở đây:** README này bao quát các luồng managed-agents phổ biến nhất cho Ruby. Nếu bạn cần một class, method, namespace, field, hay hành vi nào không được thể hiện ở đây, hãy WebFetch repo Ruby SDK **hoặc trang tài liệu liên quan** từ `shared/live-sources.md` thay vì đoán mò. Không suy diễn từ cấu trúc cURL hoặc SDK của ngôn ngữ khác.
+
+> **Agent tồn tại lâu dài — chỉ tạo một lần, sau đó tham chiếu bằng ID.** Lưu lại agent ID trả về từ `client.beta.agents.create` và truyền nó vào mỗi lần gọi `client.beta.sessions.create` tiếp theo; không gọi `agents.create` trong luồng xử lý request. Anthropic CLI là một cách thuận tiện để tạo agent và environment từ file YAML được quản lý version — URL của nó nằm trong `shared/live-sources.md`. Các ví dụ dưới đây minh họa việc tạo trực tiếp trong code cho đầy đủ; trong môi trường production, lệnh create nên nằm ở bước setup, không nằm trong luồng xử lý request.
+
+## Cài đặt
+
+```bash
+gem install anthropic
+```
+
+## Khởi tạo Client
+
+```ruby
+require "anthropic"
+
+# Mặc định (dùng biến môi trường ANTHROPIC_API_KEY)
+client = Anthropic::Client.new
+
+# Chỉ định rõ API key
+client = Anthropic::Client.new(api_key: "your-api-key")
+```
+
+> ⚠️ **Dấu gạch dưới ở cuối:** Ruby SDK dùng `system_:` và `send_(` (có dấu gạch dưới ở cuối) để tránh che khuất `Kernel#system` và `Kernel#send`. Hãy dùng các dạng này xuyên suốt code managed-agents.
+
+---
+
+## Tạo một Environment
+
+```ruby
+environment = client.beta.environments.create(
+  name: "my-dev-env",
+  config: {
+    type: "cloud",
+    networking: {type: "unrestricted"}
+  }
+)
+puts "Environment ID: #{environment.id}" # env_...
+```
+
+---
+
+## Tạo một Agent (bước bắt buộc đầu tiên)
+
+> ⚠️ **Không có cấu hình agent nội tuyến (inline).** `model`/`system_`/`tools` thuộc về đối tượng agent, không thuộc về session. Luôn bắt đầu bằng `client.beta.agents.create()` — session nhận vào hoặc `agent: agent.id` hoặc dạng hash có kiểu `agent: {type: "agent", id: agent.id, version: agent.version}`.
+
+### Tối giản
+
+```ruby
+# 1. Tạo agent (có thể tái sử dụng, có versioning)
+agent = client.beta.agents.create(
+  name: "Coding Assistant",
+  model: :"claude-opus-4-8",
+  system_: "You are a helpful coding assistant.",
+  tools: [{type: "agent_toolset_20260401"}]
+)
+
+# 2. Khởi tạo một session
+session = client.beta.sessions.create(
+  agent: {type: "agent", id: agent.id, version: agent.version},
+  environment_id: environment.id,
+  title: "Quickstart session"
+)
+puts "Session ID: #{session.id}"
+puts "Trace: https://platform.claude.com/workspaces/default/sessions/#{session.id}"
+```
+
+### Cập nhật một Agent
+
+Các bản cập nhật sẽ tạo ra version mới; đối tượng agent là bất biến (immutable) theo từng version.
+
+```ruby
+updated_agent = client.beta.agents.update(
+  agent.id,
+  version: agent.version,
+  system_: "You are a helpful coding agent. Always write tests."
+)
+puts "New version: #{updated_agent.version}"
+
+# Liệt kê tất cả các version
+client.beta.agents.versions.list(agent.id).auto_paging_each do |version|
+  puts "Version #{version.version}: #{version.updated_at.iso8601}"
+end
+
+# Lưu trữ (archive) agent
+archived = client.beta.agents.archive(agent.id)
+puts "Archived at: #{archived.archived_at.iso8601}"
+```
+
+---
+
+## Gửi một Message của người dùng
+
+```ruby
+client.beta.sessions.events.send_(
+  session.id,
+  events: [{
+    type: "user.message",
+    content: [{type: "text", text: "Review the auth module"}]
+  }]
+)
+```
+
+> 💡 **Stream trước:** Mở stream *trước khi* (hoặc đồng thời với) gửi message. Stream chỉ truyền các event xảy ra sau khi nó được mở — nếu stream sau khi gửi thì các event sớm sẽ đến dồn thành một batch. Xem [Steering Patterns](../../shared/managed-agents-events.md#steering-patterns).
+
+---
+
+## Stream Events (SSE)
+
+```ruby
+# Mở stream trước, sau đó mới gửi message của người dùng
+stream = client.beta.sessions.events.stream_events(session.id)
+
+client.beta.sessions.events.send_(
+  session.id,
+  events: [{
+    type: "user.message",
+    content: [{type: "text", text: "Summarize the repo README"}]
+  }]
+)
+
+stream.each do |event|
+  case event.type
+  in :"agent.message"
+    event.content.each { |block| print block.text }
+  in :"agent.tool_use"
+    puts "\n[Using tool: #{event.name}]"
+  in :"session.status_idle"
+    break
+  in :"session.error"
+    puts "\n[Error: #{event.error&.message || "unknown"}]"
+    break
+  else
+    # bỏ qua các loại event khác
+  end
+end
+```
+
+> ℹ️ `.type` của event là một Symbol (so sánh với `:"agent.message"`, không phải `"agent.message"`).
+
+### Kết nối lại và theo dõi tiếp (Tailing)
+
+Khi kết nối lại giữa chừng phiên làm việc, hãy liệt kê các event trong quá khứ trước để loại bỏ trùng lặp, sau đó mới theo dõi tiếp các event trực tiếp:
+
+```ruby
+require "set"
+
+stream = client.beta.sessions.events.stream_events(session.id)
+
+# Stream đã mở và đang đệm dữ liệu. Liệt kê lịch sử trước khi tailing.
+seen_event_ids = Set.new
+client.beta.sessions.events.list(session.id).auto_paging_each { |past| seen_event_ids << past.id }
+
+# Theo dõi tiếp các event trực tiếp, bỏ qua những gì đã thấy
+stream.each do |event|
+  next if seen_event_ids.include?(event.id)
+  seen_event_ids << event.id
+  case event.type
+  in :"agent.message"
+    event.content.each { |block| print block.text }
+  in :"session.status_idle"
+    break
+  else
+    # bỏ qua các loại event khác
+  end
+end
+```
+
+---
+
+## Cung cấp kết quả Tool tùy chỉnh
+
+> ℹ️ Các binding Ruby cho managed-agents của `user.custom_tool_result` chưa được tài liệu hóa trong skill này hoặc trong các ví dụ mã nguồn ứng dụng. Tham khảo `shared/managed-agents-events.md` để biết định dạng truyền tải (wire format) và repo gem Ruby `anthropic` để biết các tham số tương ứng.
+
+---
+
+## Polling Events (Truy vấn định kỳ)
+
+```ruby
+client.beta.sessions.events.list(session.id).auto_paging_each do |event|
+  puts "#{event.type}: #{event.id}"
+end
+```
+
+---
+
+## Tải lên một File
+
+```ruby
+require "pathname"
+
+file = client.beta.files.upload(file: Pathname("data.csv"))
+puts "File ID: #{file.id}"
+
+# Gắn (mount) vào một session
+session = client.beta.sessions.create(
+  agent: agent.id,
+  environment_id: environment.id,
+  resources: [
+    {
+      type: "file",
+      file_id: file.id,
+      mount_path: "/workspace/data.csv"
+    }
+  ]
+)
+```
+
+### Thêm và Quản lý Resource trên một Session đang tồn tại
+
+```ruby
+# Đính kèm thêm một file vào session đang mở
+resource = client.beta.sessions.resources.add(
+  session.id,
+  type: "file",
+  file_id: file.id
+)
+puts resource.id # "sesrsc_01ABC..."
+
+# Liệt kê các resource trên session
+listed = client.beta.sessions.resources.list(session.id)
+listed.data.each { |entry| puts "#{entry.id} #{entry.type}" }
+
+# Gỡ bỏ một resource
+client.beta.sessions.resources.delete(resource.id, session_id: session.id)
+```
+
+---
+
+## Liệt kê và Tải xuống File của Session
+
+```ruby
+files = client.beta.files.list(scope_id: "sesn_abc123", betas: ["managed-agents-2026-04-01"])
+content = client.beta.files.download(files.data[0].id)
+File.binwrite("output.txt", content.read)
+```
+
+---
+
+## Quản lý Session
+
+```ruby
+# Liệt kê các environment
+environments = client.beta.environments.list
+
+# Lấy thông tin một environment cụ thể
+env = client.beta.environments.retrieve(environment.id)
+
+# Lưu trữ (archive) một environment (chỉ đọc, các session hiện có vẫn tiếp tục hoạt động)
+client.beta.environments.archive(environment.id)
+
+# Xóa một environment (chỉ khi không có session nào tham chiếu tới nó)
+client.beta.environments.delete(environment.id)
+
+# Xóa một session
+client.beta.sessions.delete(session.id)
+```
+
+---
+
+## Tích hợp MCP Server
+
+```ruby
+# Agent khai báo MCP server (không có auth ở đây — auth nằm trong vault)
+agent = client.beta.agents.create(
+  name: "GitHub Assistant",
+  model: :"claude-opus-4-8",
+  mcp_servers: [
+    {
+      type: "url",
+      name: "github",
+      url: "https://api.githubcopilot.com/mcp/"
+    }
+  ],
+  tools: [
+    {type: "agent_toolset_20260401"},
+    {type: "mcp_toolset", mcp_server_name: "github"}
+  ]
+)
+
+# Session đính kèm vault chứa thông tin xác thực cho các MCP server URL đó
+session = client.beta.sessions.create(
+  agent: {type: "agent", id: agent.id, version: agent.version},
+  environment_id: environment.id,
+  vault_ids: [vault.id]
+)
+```
+
+Xem `shared/managed-agents-tools.md` mục Vaults để biết cách tạo vault và thêm thông tin xác thực.
+
+---
+
+## Vaults (Kho lưu trữ thông tin xác thực)
+
+```ruby
+# Tạo một vault
+vault = client.beta.vaults.create(
+  display_name: "Alice",
+  metadata: {external_user_id: "usr_abc123"}
+)
+puts vault.id # "vlt_01ABC..."
+
+# Thêm một credential OAuth
+credential = client.beta.vaults.credentials.create(
+  vault.id,
+  display_name: "Alice's Slack",
+  auth: {
+    type: "mcp_oauth",
+    mcp_server_url: "https://mcp.slack.com/mcp",
+    access_token: "xoxp-...",
+    expires_at: "2026-04-15T00:00:00Z",
+    refresh: {
+      token_endpoint: "https://slack.com/api/oauth.v2.access",
+      client_id: "1234567890.0987654321",
+      scope: "channels:read chat:write",
+      refresh_token: "xoxe-1-...",
+      token_endpoint_auth: {
+        type: "client_secret_post",
+        client_secret: "abc123..."
+      }
+    }
+  }
+)
+
+# Xoay vòng (rotate) credential (ví dụ: sau khi refresh token)
+client.beta.vaults.credentials.update(
+  credential.id,
+  vault_id: vault.id,
+  auth: {
+    type: "mcp_oauth",
+    access_token: "xoxp-new-...",
+    expires_at: "2026-05-15T00:00:00Z",
+    refresh: {refresh_token: "xoxe-1-new-..."}
+  }
+)
+
+# Lưu trữ (archive) một vault
+client.beta.vaults.archive(vault.id)
+```
+
+---
+
+## Tích hợp GitHub Repository
+
+Gắn (mount) một GitHub repository dưới dạng resource của session (một vault sẽ giữ credential MCP của GitHub):
+
+```ruby
+session = client.beta.sessions.create(
+  agent: agent.id,
+  environment_id: environment.id,
+  vault_ids: [vault.id],
+  resources: [
+    {
+      type: "github_repository",
+      url: "https://github.com/org/repo",
+      mount_path: "/workspace/repo",
+      authorization_token: "ghp_your_github_token"
+    }
+  ]
+)
+```
+
+Nhiều repository trên cùng một session:
+
+```ruby
+resources = [
+  {
+    type: "github_repository",
+    url: "https://github.com/org/frontend",
+    mount_path: "/workspace/frontend",
+    authorization_token: "ghp_your_github_token"
+  },
+  {
+    type: "github_repository",
+    url: "https://github.com/org/backend",
+    mount_path: "/workspace/backend",
+    authorization_token: "ghp_your_github_token"
+  }
+]
+```
+
+Xoay vòng authorization token của một repository:
+
+```ruby
+listed = client.beta.sessions.resources.list(session.id)
+repo_resource_id = listed.data.first.id
+
+client.beta.sessions.resources.update(
+  repo_resource_id,
+  session_id: session.id,
+  authorization_token: "ghp_your_new_github_token"
+)
+```

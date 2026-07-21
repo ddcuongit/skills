@@ -99,3 +99,109 @@ The same pattern applies to `user.custom_tool_result`.
 - **Depth > 1 is ignored.** A subagent's own `multiagent` roster (if any) doesn't cascade — only the session's coordinator delegates.
 
 For per-language bindings beyond Python, WebFetch `https://platform.claude.com/docs/en/managed-agents/multi-agent.md` (see `shared/live-sources.md`).
+
+---
+
+## Bản dịch tiếng Việt
+
+# Managed Agents — Session đa agent (Multiagent)
+
+Một coordinator agent có thể ủy quyền (delegate) cho các agent khác trong cùng một session. Tất cả các agent **chia sẻ chung container và filesystem**; mỗi agent chạy trong **thread** riêng của nó — một luồng sự kiện (event stream) được cách ly về context, có lịch sử hội thoại, model, system prompt, tools, MCP servers, và skills riêng (từ chính cấu hình của agent đó). Thread có tính bền vững (persistent): coordinator có thể gửi một tin nhắn theo dõi (follow-up) đến một subagent mà nó đã gọi trước đó, và subagent đó vẫn giữ nguyên các lượt trước của nó.
+
+SDK tự động thiết lập beta header `managed-agents-2026-04-01` trên tất cả lệnh gọi `client.beta.{agents,sessions}.*`; không cần header bổ sung nào cho multiagent.
+
+---
+
+## Khai báo danh sách (roster) trên coordinator
+
+`multiagent` là một **trường cấp cao nhất** trên `agents.create()` / `agents.update()` — **không phải** một mục trong `tools[]`. `agents` liệt kê 1–20 mục trong roster. Không có gì thay đổi trên `sessions.create()` — roster được phân giải từ cấu hình của coordinator.
+
+```python
+orchestrator = client.beta.agents.create(
+    name="Engineering Lead",
+    model="claude-opus-4-8",
+    system="You coordinate engineering work. Delegate code review to the reviewer and test writing to the test agent.",
+    tools=[{"type": "agent_toolset_20260401"}],
+    multiagent={
+        "type": "coordinator",
+        "agents": [
+            reviewer.id,                                            # bare string — latest version
+            {"type": "agent", "id": test_writer.id, "version": 4},  # pinned version
+            {"type": "self"},                                       # the coordinator itself
+        ],
+    },
+)
+
+session = client.beta.sessions.create(agent=orchestrator.id, environment_id=env.id)
+```
+
+| Mục trong roster | Hình dạng | Ghi chú |
+|---|---|---|
+| Viết tắt bằng string | `"agent_abc123"` | Tham chiếu đến phiên bản mới nhất của một agent đã lưu. |
+| Tham chiếu agent | `{type: "agent", id, version?}` | Bỏ qua `version` để gắn vào phiên bản mới nhất tại thời điểm coordinator được lưu. |
+| Self | `{type: "self"}` | Coordinator có thể sinh ra các bản sao của chính nó. |
+
+Nếu session được tạo bằng `agent_with_overrides` (xem `shared/managed-agents-core.md` → Override agent configuration for a session), những override đó áp dụng cho **coordinator và các bản sao `self` của nó**. Các agent trong roster được tham chiếu theo ID luôn dùng cấu hình như-đã-tạo (as-created) của riêng chúng — override không lan truyền đến chúng.
+
+Tối đa **20 agent duy nhất** trong roster; coordinator có thể sinh ra **nhiều bản sao** của mỗi agent. **Chỉ một cấp ủy quyền (delegation)** — độ sâu > 1 sẽ bị bỏ qua.
+
+---
+
+## Threads
+
+Luồng sự kiện ở cấp session là **thread chính (primary thread)** — nó hiển thị dấu vết (trace) của coordinator cộng với một góc nhìn rút gọn về hoạt động của subagent (các chuyển đổi trạng thái thread và tin nhắn liên thread, không phải mọi lệnh gọi tool của subagent). Đi sâu vào một subagent cụ thể thông qua các endpoint theo từng thread:
+
+| Thao tác | HTTP | SDK (`client.beta.sessions.threads.*`) |
+|---|---|---|
+| Liệt kê thread | `GET /v1/sessions/{sid}/threads` | `.list(session_id)` |
+| Lấy một thread | `GET /v1/sessions/{sid}/threads/{tid}` | `.retrieve(thread_id, session_id=...)` |
+| Archive | `POST /v1/sessions/{sid}/threads/{tid}/archive` | `.archive(thread_id, session_id=...)` |
+| Liệt kê sự kiện của thread | `GET /v1/sessions/{sid}/threads/{tid}/events` | `.events.list(thread_id, session_id=...)` |
+| Stream sự kiện của thread | `GET /v1/sessions/{sid}/threads/{tid}/stream` | `.events.stream(thread_id, session_id=...)` |
+
+Mỗi `SessionThread` mang theo `id`, `status` (`running` | `idle` | `rescheduling` | `terminated`), `agent` (một bản chụp (snapshot) đã phân giải của cấu hình agent — `id`, `name`, `model`, `system`, `tools`, `skills`, `mcp_servers`, `version`), `parent_thread_id` (null đối với thread chính, thread này được bao gồm trong danh sách), `archived_at`, và `stats`/`usage` tùy chọn. **Trạng thái session tổng hợp từ trạng thái của các thread** — nếu bất kỳ thread nào đang `running`, `session.status` sẽ là `running`. Tối đa **25 thread đồng thời**. Khi xử lý hết một luồng theo từng thread, hãy thoát vòng lặp khi có `session.thread_status_idle` (và kiểm tra `stop_reason` của nó giống như bạn làm với trạng thái idle ở cấp session).
+
+---
+
+## Các sự kiện Multiagent (trên luồng session)
+
+| Sự kiện | Nội dung payload nổi bật | Ý nghĩa |
+|---|---|---|
+| `session.thread_created` | `session_thread_id`, `agent_name` | Một thread mới đã được tạo. |
+| `session.thread_status_running` | `session_thread_id`, `agent_name` | Thread bắt đầu hoạt động. |
+| `session.thread_status_idle` | `session_thread_id`, `agent_name`, **`stop_reason`** | Thread đang chờ đầu vào. Kiểm tra `stop_reason` (cùng hình dạng với `session.status_idle.stop_reason`). |
+| `session.thread_status_rescheduled` | `session_thread_id`, `agent_name` | Thread đang lên lịch lại sau một lỗi có thể thử lại (retryable). |
+| `session.thread_status_terminated` | `session_thread_id`, `agent_name` | Thread đã được archive hoặc gặp lỗi kết thúc (terminal). |
+| `agent.thread_message_sent` | `to_session_thread_id`, `to_agent_name`, `content` | Coordinator đã gửi một tin nhắn theo dõi đến thread khác. |
+| `agent.thread_message_received` | `from_session_thread_id`, `from_agent_name`, `content` | Một agent đã gửi kết quả của nó cho coordinator. |
+
+---
+
+## Quyền tool và custom tool từ các thread của subagent
+
+Khi một subagent cần đến client của bạn (một xác nhận `always_ask`, hoặc kết quả custom tool), yêu cầu sẽ được **chuyển tiếp (cross-post) sang thread chính** kèm `session_thread_id` xác định thread gốc — vì vậy bạn chỉ cần theo dõi luồng session. Trả lời bằng `user.tool_confirmation` (mang theo `tool_use_id`) hoặc `user.custom_tool_result` (mang theo `custom_tool_use_id`), và **lặp lại (echo) `session_thread_id` từ sự kiện gốc** (kiểu tham số SDK và docstring đều yêu cầu điều này). Server cũng định tuyến theo ID của tool-use, nên việc echo này mang tính bổ sung an toàn (belt-and-suspenders) hơn là bắt buộc phải có — nhưng vẫn nên bao gồm.
+
+```python
+for event_id in stop.event_ids:
+    pending = events_by_id[event_id]
+    confirmation = {
+        "type": "user.tool_confirmation",
+        "tool_use_id": event_id,
+        "result": "allow",
+    }
+    if pending.session_thread_id is not None:
+        confirmation["session_thread_id"] = pending.session_thread_id
+    client.beta.sessions.events.send(session.id, events=[confirmation])
+```
+
+Cùng một mẫu áp dụng cho `user.custom_tool_result`.
+
+---
+
+## Các lỗi thường gặp cần tránh
+
+- **Đừng đặt roster trên `sessions.create()` hoặc trong `tools[]`.** `multiagent` là một trường cấp agent, ở cấp cao nhất; hãy cập nhật coordinator, rồi khởi động một session tham chiếu đến nó.
+- **Đừng cho rằng context được chia sẻ.** Các thread chia sẻ filesystem nhưng không chia sẻ lịch sử hội thoại hay tools. Nếu coordinator cần một subagent hành động dựa trên điều gì đó, nó phải nói rõ điều đó trong tin nhắn được ủy quyền (hoặc ghi ra đĩa).
+- **Độ sâu > 1 sẽ bị bỏ qua.** Roster `multiagent` riêng của một subagent (nếu có) không lan tầng — chỉ coordinator của session mới ủy quyền.
+
+Để biết các binding theo từng ngôn ngữ ngoài Python, dùng WebFetch `https://platform.claude.com/docs/en/managed-agents/multi-agent.md` (xem `shared/live-sources.md`).

@@ -254,3 +254,264 @@ except anthropic.APIStatusError as e:
     elif e.type == "overloaded_error":
         # handle overload
 ```
+
+---
+
+## Bản dịch tiếng Việt
+
+# Tài liệu tham khảo về mã lỗi HTTP
+
+Tệp này ghi lại các mã lỗi HTTP được trả về bởi Claude API, các nguyên nhân phổ biến của chúng, và cách xử lý. Để xem ví dụ xử lý lỗi theo từng ngôn ngữ cụ thể, hãy xem thư mục `python/` hoặc `typescript/`.
+
+## Tổng quan mã lỗi
+
+| Code | Error Type              | Retryable | Common Cause                         |
+| ---- | ----------------------- | --------- | ------------------------------------ |
+| 400  | `invalid_request_error` | Không        | Định dạng hoặc tham số request không hợp lệ |
+| 401  | `authentication_error`  | Không        | API key không hợp lệ hoặc bị thiếu           |
+| 403  | `permission_error`      | Không        | API key không có quyền             |
+| 404  | `not_found_error`       | Không        | Endpoint hoặc model ID không hợp lệ         |
+| 413  | `request_too_large`     | Không        | Request vượt quá giới hạn kích thước          |
+| 429  | `rate_limit_error`      | Có       | Quá nhiều request                   |
+| 500  | `api_error`             | Có       | Sự cố từ phía dịch vụ Anthropic              |
+| 529  | `overloaded_error`      | Có       | API tạm thời bị quá tải        |
+
+## Thông tin chi tiết về lỗi
+
+### 400 Bad Request
+
+**Nguyên nhân:**
+
+- JSON trong request body bị sai định dạng
+- Thiếu các tham số bắt buộc (`model`, `max_tokens`, `messages`)
+- Kiểu tham số không hợp lệ (ví dụ: string trong khi cần integer)
+- Mảng messages rỗng
+- Các messages không luân phiên user/assistant
+
+**Ví dụ lỗi:**
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "messages: roles must alternate between \"user\" and \"assistant\""
+  },
+  "request_id": "req_011CSHoEeqs5C35K2UUqR7Fy"
+}
+```
+
+**Cách khắc phục:** Kiểm tra (validate) cấu trúc request trước khi gửi. Kiểm tra rằng:
+
+- `model` là một model ID hợp lệ
+- `max_tokens` là một số nguyên dương
+- Mảng `messages` không rỗng và luân phiên đúng thứ tự
+
+---
+
+### 401 Unauthorized
+
+**Nguyên nhân:**
+
+- Thiếu header `x-api-key` hoặc header `Authorization`
+- Định dạng API key không hợp lệ
+- API key đã bị thu hồi hoặc xóa
+- OAuth bearer token được gửi qua `x-api-key` thay vì `Authorization: Bearer`
+- Cả `ANTHROPIC_API_KEY` và `ANTHROPIC_AUTH_TOKEN` đều được thiết lập — SDK sẽ gửi cả hai header và API sẽ từ chối request
+
+**Cách khắc phục:** Thiết lập `ANTHROPIC_API_KEY`, hoặc chạy `ant auth login` và để trống constructor của client. Đối với raw HTTP với OAuth token, sử dụng `Authorization: Bearer <token>` (không dùng `x-api-key:`).
+
+---
+
+### 403 Forbidden
+
+**Nguyên nhân:**
+
+- API key không có quyền truy cập model được yêu cầu
+- Hạn chế ở cấp độ tổ chức (organization-level)
+- Cố gắng truy cập các tính năng beta mà không có quyền truy cập beta
+
+**Cách khắc phục:** Kiểm tra quyền của API key trong Console. Bạn có thể cần một API key khác hoặc cần yêu cầu quyền truy cập vào các tính năng cụ thể.
+
+---
+
+### 404 Not Found
+
+**Nguyên nhân:**
+
+- Gõ sai model ID (ví dụ: `claude-sonnet-4.6` thay vì `claude-sonnet-4-6`)
+- Sử dụng model ID đã bị deprecated (ngừng hỗ trợ)
+- Endpoint API không hợp lệ
+
+**Cách khắc phục:** Sử dụng chính xác các model ID từ tài liệu về models. Bạn có thể sử dụng các alias (ví dụ: `claude-opus-4-8`).
+
+---
+
+### 413 Request Too Large
+
+**Nguyên nhân:**
+
+- Request body vượt quá kích thước tối đa cho phép
+- Quá nhiều token trong input
+- Dữ liệu hình ảnh quá lớn
+
+**Cách khắc phục:** Giảm kích thước input — cắt bớt lịch sử hội thoại, nén/thu nhỏ hình ảnh, hoặc chia nhỏ các tài liệu lớn thành nhiều phần.
+
+---
+
+### 400 Validation Errors (Lỗi kiểm tra tham số)
+
+Một số lỗi 400 liên quan cụ thể đến việc kiểm tra tính hợp lệ của tham số:
+
+- `max_tokens` vượt quá giới hạn của model
+- Giá trị `temperature` không hợp lệ (phải nằm trong khoảng 0.0-1.0)
+- `budget_tokens` >= `max_tokens` trong extended thinking
+- Schema định nghĩa tool không hợp lệ
+
+**Lỗi 400 đặc thù theo model trên Fable 5 / Opus 4.8 / 4.7:**
+
+- `temperature`, `top_p`, `top_k` đã bị loại bỏ — gửi bất kỳ tham số nào trong số này sẽ trả về lỗi 400. Hãy xóa tham số đó; xem `shared/model-migration.md` → Per-SDK Syntax Reference.
+- `thinking: {type: "enabled", budget_tokens: N}` đã bị loại bỏ — gửi tham số này sẽ trả về lỗi 400. Hãy dùng `thinking: {type: "adaptive"}` thay thế.
+- **Chỉ riêng Fable 5:** việc chỉ định rõ `thinking: {type: "disabled"}` sẽ trả về lỗi 400 (tham số này vẫn được chấp nhận trên Opus 4.8/4.7). Thay vào đó hãy bỏ hẳn tham số `thinking`.
+- **Chỉ riêng Fable 5:** nếu tổ chức (organization) được cấu hình ở chế độ zero data retention (ZDR) — hoặc bất kỳ mức retention nào thấp hơn mức yêu cầu tối thiểu là 30 ngày — thì **tất cả** các request tới Fable 5 sẽ trả về `400 invalid_request_error`, ngay cả khi payload hoàn toàn hợp lệ. Hãy kiểm tra cấu hình retention của tổ chức trước khi debug nội dung request.
+
+**Lỗi thường gặp với extended thinking trên các model cũ hơn (Opus 4.6 trở về trước):**
+
+```
+# Sai: budget_tokens phải nhỏ hơn max_tokens
+thinking: budget_tokens=10000, max_tokens=1000  → Error!
+
+# Đúng
+thinking: budget_tokens=10000, max_tokens=16000
+```
+
+---
+
+### 429 Rate Limited
+
+**Nguyên nhân:**
+
+- Vượt quá số request mỗi phút (RPM)
+- Vượt quá số token mỗi phút (TPM)
+- Vượt quá số token mỗi ngày (TPD)
+
+**Các header cần kiểm tra:**
+
+- `retry-after`: Số giây cần chờ trước khi thử lại
+- `x-ratelimit-limit-*`: Giới hạn của bạn
+- `x-ratelimit-remaining-*`: Hạn mức còn lại
+
+**Cách khắc phục:** Các SDK của Anthropic tự động thử lại (retry) các lỗi 429 và 5xx với cơ chế exponential backoff (mặc định: `max_retries=2`). Để tùy chỉnh hành vi retry, hãy xem các ví dụ xử lý lỗi theo từng ngôn ngữ cụ thể.
+
+---
+
+### 500 Internal Server Error
+
+**Nguyên nhân:**
+
+- Sự cố tạm thời từ phía dịch vụ Anthropic
+- Lỗi (bug) trong quá trình xử lý của API
+
+**Cách khắc phục:** Thử lại với cơ chế exponential backoff. Nếu tình trạng này kéo dài, hãy kiểm tra [status.anthropic.com](https://status.anthropic.com).
+
+---
+
+### 529 Overloaded
+
+**Nguyên nhân:**
+
+- Nhu cầu sử dụng API cao
+- Đã đạt đến giới hạn năng lực (capacity) của dịch vụ
+
+**Cách khắc phục:** Thử lại với cơ chế exponential backoff. Cân nhắc sử dụng một model khác (Haiku thường ít bị tải hơn), giãn đều các request theo thời gian, hoặc triển khai hàng đợi (queue) cho request.
+
+---
+
+## Các lỗi thường gặp và cách khắc phục
+
+| Mistake                         | Error            | Fix                                                     |
+| ------------------------------- | ---------------- | ------------------------------------------------------- |
+| `temperature`/`top_p`/`top_k` trên Fable 5 / Opus 4.8 / 4.7 | 400 | Xóa tham số đó (xem `shared/model-migration.md`)  |
+| `budget_tokens` trên Fable 5 / Opus 4.8 / 4.7 | 400  | Dùng `thinking: {type: "adaptive"}`                      |
+| `thinking: {type: "disabled"}` trên Fable 5 | 400    | Bỏ hẳn tham số `thinking` (vẫn được chấp nhận trên Opus 4.8/4.7) |
+| Tổ chức được cấu hình ZDR / retention dưới 30 ngày (Fable 5) | 400 trên mọi request | Sửa lại cấu hình data-retention của tổ chức — payload không phải là vấn đề |
+| `budget_tokens` >= `max_tokens` (các model cũ) | 400 | Đảm bảo `budget_tokens` < `max_tokens`                  |
+| Gõ sai model ID                | 404              | Sử dụng model ID hợp lệ như `claude-opus-4-8`               |
+| Message đầu tiên là `assistant`    | 400              | Message đầu tiên phải là `user`                            |
+| Các message liên tiếp cùng vai trò (role)  | 400              | Luân phiên giữa `user` và `assistant`                        |
+| API key nằm trong code                 | 401 (lộ key) | Sử dụng biến môi trường (environment variable)                                |
+| Nhu cầu retry tùy chỉnh              | 429/5xx          | SDK tự động retry; có thể tùy chỉnh bằng `max_retries` |
+
+## Các lớp Exception có kiểu (Typed) trong SDK
+
+**Luôn sử dụng các lớp exception có kiểu (typed exception) của SDK** thay vì kiểm tra thông báo lỗi bằng cách so khớp chuỗi (string matching). Mỗi mã trạng thái HTTP được ánh xạ tới một lớp exception cụ thể tùy theo từng SDK.
+
+### Tên các lớp Exception theo ngôn ngữ
+
+| HTTP | Python (`anthropic.*`) / TypeScript (`Anthropic.*`) | Ruby (`Anthropic::Errors::*`) | Java (`com.anthropic.errors.*`) | C# | PHP (`Anthropic\Core\Exceptions\*`) |
+|---|---|---|---|---|---|
+| 400 | `BadRequestError` | `BadRequestError` | `BadRequestException` | `AnthropicBadRequestException` | `BadRequestException` |
+| 401 | `AuthenticationError` | `AuthenticationError` | `UnauthorizedException` | `AnthropicUnauthorizedException` | `AuthenticationException` |
+| 403 | `PermissionDeniedError` | `PermissionDeniedError` | `PermissionDeniedException` | `AnthropicForbiddenException` | `PermissionDeniedException` |
+| 404 | `NotFoundError` | `NotFoundError` | `NotFoundException` | `AnthropicNotFoundException` | `NotFoundException` |
+| 422 | `UnprocessableEntityError` | `UnprocessableEntityError` | `UnprocessableEntityException` | `AnthropicUnprocessableEntityException` | `UnprocessableEntityException` |
+| 429 | `RateLimitError` | `RateLimitError` | `RateLimitException` | `AnthropicRateLimitException` | `RateLimitException` |
+| ≥500 | `InternalServerError` | `InternalServerError` | `InternalServerException` | `Anthropic5xxException` | `InternalServerException` |
+| net | `APIConnectionError` | `APIConnectionError` | `AnthropicIoException` | `AnthropicIOException` | `APIConnectionException` |
+| base | `APIError` (cả hai); `APIStatusError` (chỉ Python) | `APIStatusError` / `APIError` | `AnthropicServiceException` | `AnthropicApiException` | `APIStatusException` / `APIException` |
+
+Các lớp của Ruby và PHP nằm trong một namespace lỗi riêng — hãy viết `Anthropic::Errors::RateLimitError` và `Anthropic\Core\Exceptions\RateLimitException` (không viết `Anthropic::RateLimitError` một cách trực tiếp). Tất cả các exception 4xx của C# cũng kế thừa từ `Anthropic4xxException`.
+
+### Bắt (catch) lỗi cụ thể nhất trước, theo một chuỗi
+
+Sắp xếp các mệnh đề `catch`/`except`/`rescue` theo thứ tự từ lớp con cụ thể nhất đến lớp cơ sở (base class), với một mệnh đề riêng cho mỗi nhóm bạn xử lý khác nhau — có thể retry (429, ≥500, network) so với không thể retry (4xx). SDK định nghĩa một lớp riêng biệt cho từng status chính vì lý do này; việc dùng một catch-all chung chung sẽ làm mất đi thông tin đó.
+
+```python
+try:
+    msg = client.messages.create(...)
+except anthropic.NotFoundError as e:          # 404 — e.g. bad model ID
+    ...
+except anthropic.RateLimitError as e:         # 429 — back off and retry
+    ...
+except anthropic.APIStatusError as e:         # any other non-2xx HTTP response
+    print(e.status_code, e.message)
+except anthropic.APIConnectionError as e:     # network failure before a response
+    ...
+```
+
+Cấu trúc chuỗi tương tự cũng áp dụng cho mọi SDK: TypeScript `instanceof Anthropic.NotFoundError` → `RateLimitError` → `APIConnectionError` → `APIError` (kiểm tra `APIConnectionError` trước `APIError` — trong TypeScript SDK nó là lớp con của `APIError`, khác với Python nơi nó là một lớp anh em/ngang hàng); Ruby `rescue Anthropic::Errors::NotFoundError` → `…::RateLimitError` → `…::APIStatusError`; Java `catch (NotFoundException) … catch (RateLimitException) … catch (AnthropicServiceException)`; C# `catch (AnthropicNotFoundException) … catch (AnthropicRateLimitException) … catch (AnthropicApiException)`; PHP `catch (NotFoundException) … catch (RateLimitException) … catch (APIStatusException)`.
+
+### Go — dùng `errors.As` rồi rẽ nhánh theo status
+
+Go SDK trả về một `*anthropic.Error` duy nhất cho tất cả các phản hồi non-2xx. Hãy unwrap nó bằng `errors.As`, sau đó rẽ nhánh dựa trên `StatusCode`:
+
+```go
+_, err := client.Messages.New(ctx, params)
+if err != nil {
+    var apierr *anthropic.Error
+    if errors.As(err, &apierr) {
+        switch apierr.StatusCode {
+        case 404:
+            // bad model ID / resource
+        case 429:
+            // back off and retry
+        default:
+            // other API error — apierr.StatusCode, apierr.RequestID
+        }
+    } else {
+        // transport-level error (*url.Error wrapping *net.OpError, etc.)
+    }
+}
+```
+
+### Trường `.type` của lỗi
+
+Tất cả các lớp con của `APIStatusError` giờ đây đều có thuộc tính `.type` (Python: `.type`, TypeScript: `.type`, Java: `.errorType()`, Go: `.Type()`, Ruby: `.type`, PHP: `.type`) trả về chuỗi loại lỗi của API (ví dụ: `"invalid_request_error"`, `"authentication_error"`, `"rate_limit_error"`, `"overloaded_error"`). Hãy sử dụng thuộc tính này để phân loại lỗi theo chương trình khi bạn cần độ chi tiết cao hơn mã trạng thái HTTP — ví dụ, để phân biệt `"billing_error"` với `"permission_error"` (cả hai đều ánh xạ tới mã 403).
+
+```python
+except anthropic.APIStatusError as e:
+    if e.type == "rate_limit_error":
+        # handle rate limiting
+    elif e.type == "overloaded_error":
+        # handle overload
+```

@@ -162,3 +162,169 @@ await foreach (BetaMessage message in runner)
 
 ---
 
+## Bản dịch tiếng Việt
+
+# Tool Use — C#
+
+Để có tổng quan khái niệm (định nghĩa tool, tool choice, các mẹo), xem [shared/tool-use-concepts.md](../../shared/tool-use-concepts.md).
+
+## Tool Use
+
+### Định nghĩa một tool
+
+`Tool` (KHÔNG phải `ToolParam`) cùng với một record `InputSchema`. `InputSchema.Type` được constructor tự động đặt thành `"object"` — đừng tự đặt lại. `ToolUnion` có chuyển đổi ngầm từ `Tool`, được kích hoạt bởi collection expression `[...]`.
+
+```csharp
+using System.Text.Json;
+using Anthropic.Models.Messages;
+
+var parameters = new MessageCreateParams
+{
+    Model = Model.ClaudeSonnet4_6,
+    MaxTokens = 16000,
+    Tools = [
+        new Tool {
+            Name = "get_weather",
+            Description = "Get the current weather in a given location",
+            InputSchema = new() {
+                Properties = new Dictionary<string, JsonElement> {
+                    ["location"] = JsonSerializer.SerializeToElement(
+                        new { type = "string", description = "City name" }),
+                },
+                Required = ["location"],
+            },
+        },
+    ],
+    Messages = [new() { Role = Role.User, Content = "Weather in Paris?" }],
+};
+```
+
+Được lấy từ `anthropic-sdk-csharp/src/Anthropic/Models/Messages/Tool.cs` và `ToolUnion.cs:799` (chuyển đổi ngầm).
+
+Xem [shared tool use concepts](../../shared/tool-use-concepts.md) để biết khuôn mẫu vòng lặp (loop pattern).
+### Chuyển đổi nội dung response thành message assistant tiếp theo
+
+Khi lặp lại (echo) response của Claude vào lượt (turn) assistant, **không có helper `.ToParam()`** — bạn phải tự tái tạo thủ công từng biến thể `ContentBlock` thành phiên bản `*Param` tương ứng. ĐỪNG dùng `new ContentBlockParam(block.Json)`: nó vẫn compile và serialize được, nhưng `.Value` vẫn giữ giá trị `null` nên `TryPick*`/`Validate()` sẽ thất bại (đây là kiểu pass-through JSON suy giảm chất lượng, không phải đường dẫn kiểu dữ liệu tường minh - typed path).
+
+```csharp
+using Anthropic.Models.Messages;
+
+Message response = await client.Messages.Create(parameters);
+
+// Không có .ToParam() — tái tạo lại theo từng biến thể. Các chuyển đổi ngầm từ mỗi
+// kiểu *Param sang ContentBlockParam nghĩa là không cần wrapper tường minh.
+List<ContentBlockParam> assistantContent = [];
+List<ContentBlockParam> toolResults = [];
+foreach (ContentBlock block in response.Content)
+{
+    if (block.TryPickText(out TextBlock? text))
+    {
+        assistantContent.Add(new TextBlockParam { Text = text.Text });
+    }
+    else if (block.TryPickThinking(out ThinkingBlock? thinking))
+    {
+        // Signature BẮT BUỘC phải được giữ nguyên — API sẽ từ chối nếu bị can thiệp/sửa đổi
+        assistantContent.Add(new ThinkingBlockParam
+        {
+            Thinking = thinking.Thinking,
+            Signature = thinking.Signature,
+        });
+    }
+    else if (block.TryPickRedactedThinking(out RedactedThinkingBlock? redacted))
+    {
+        assistantContent.Add(new RedactedThinkingBlockParam { Data = redacted.Data });
+    }
+    else if (block.TryPickToolUse(out ToolUseBlock? toolUse))
+    {
+        // ToolUseBlock có Caller là bắt buộc; ToolUseBlockParam.Caller là tùy chọn — đừng sao chép nó
+        assistantContent.Add(new ToolUseBlockParam
+        {
+            ID = toolUse.ID,
+            Name = toolUse.Name,
+            Input = toolUse.Input,
+        });
+        // Thực thi tool; thu thập ĐÚNG MỘT kết quả cho mỗi block tool_use — API sẽ
+        // từ chối lượt tiếp theo nếu bất kỳ ID tool_use nào thiếu tool_result tương ứng.
+        string result = ExecuteYourTool(toolUse.Name, toolUse.Input);
+        toolResults.Add(new ToolResultBlockParam
+        {
+            ToolUseID = toolUse.ID,
+            Content = result,
+        });
+    }
+}
+
+// Lượt tiếp theo: các message trước đó + phần echo của assistant + (các) tool_result của user
+List<MessageParam> followUpMessages =
+[
+    .. parameters.Messages,
+    new() { Role = Role.Assistant, Content = assistantContent },
+    new() { Role = Role.User, Content = toolResults },
+];
+```
+
+`ToolResultBlockParam` không có constructor dạng tuple — hãy dùng object initializer. `Content` là một union string-hoặc-list; một `string` thông thường sẽ chuyển đổi ngầm được.
+
+---
+
+## Structured Output
+
+```csharp
+OutputConfig = new OutputConfig {
+    Format = new JsonOutputFormat {
+        Schema = new Dictionary<string, JsonElement> {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["properties"] = JsonSerializer.SerializeToElement(
+                new { name = new { type = "string" } }),
+            ["required"] = JsonSerializer.SerializeToElement(new[] { "name" }),
+        },
+    },
+},
+```
+
+`JsonOutputFormat.Type` được constructor tự động đặt thành `"json_schema"`. `Schema` là trường `required` (bắt buộc).
+
+---
+
+## Các tool do Anthropic định nghĩa sẵn
+
+Web search, bash, text editor, và code execution là các tool do Anthropic định nghĩa sẵn với schema có sẵn (built-in). Web search và code execution được thực thi phía server; bash và text editor được thực thi phía client (bạn tự xử lý `tool_use` cục bộ — xem `shared/tool-use-concepts.md`). Tên kiểu có hậu tố phiên bản (version-suffixed); các constructor tự động đặt `name`/`type`. **Hãy bọc (wrap) từng cái trong `new ToolUnion(...)` một cách tường minh.**
+
+```csharp
+Tools = [
+    new ToolUnion(new WebSearchTool20260209()),
+    new ToolUnion(new ToolBash20250124()),
+    new ToolUnion(new ToolTextEditor20250728()),
+    new ToolUnion(new CodeExecutionTool20260120()),
+],
+```
+
+Cũng có sẵn: `new ToolUnion(new WebFetchTool20260209())`, `new ToolUnion(new MemoryTool20250818())`. Các tùy chọn của `WebSearchTool20260209`: `AllowedDomains`, `BlockedDomains`, `MaxUses`, `UserLocation`.
+
+---
+
+## Tool Runner (Beta)
+
+SDK C# cung cấp `BetaToolRunner` để tự động thực thi vòng lặp tool. Định nghĩa các tool bằng raw JSON schema, và runner sẽ tự xử lý toàn bộ vòng lặp gọi API → thực thi tool → phản hồi kết quả.
+
+```csharp
+using Anthropic.Models.Beta.Messages;
+
+// Định nghĩa tool và tạo params như trong phần Tool Use ở trên,
+// nhưng dùng các kiểu thuộc namespace beta (BetaToolUnion, v.v.)
+var runner = client.Beta.Messages.ToolRunner(betaParams);
+
+await foreach (BetaMessage message in runner)
+{
+    foreach (var block in message.Content)
+    {
+        if (block.TryPickText(out var text))
+        {
+            Console.WriteLine(text.Text);
+        }
+    }
+}
+```
+
+---
+

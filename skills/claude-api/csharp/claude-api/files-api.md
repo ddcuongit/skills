@@ -21,3 +21,28 @@ The non-beta `DocumentBlockParamSource` union has no file-ID variant — file re
 
 ---
 
+## Bản dịch tiếng Việt
+
+# Files API — C#
+
+## Files API (Beta)
+
+Các file nằm dưới `client.Beta.Files` (namespace `Anthropic.Models.Beta.Files`). `BinaryContent` chuyển đổi ngầm từ `Stream` và `byte[]`.
+
+```csharp
+using Anthropic.Models.Beta.Files;
+using Anthropic.Models.Beta.Messages;
+
+FileMetadata meta = await client.Beta.Files.Upload(
+    new FileUploadParams { File = File.OpenRead("doc.pdf") });
+
+// Việc tham chiếu đến file đã upload đòi hỏi phải dùng các kiểu message Beta:
+new BetaRequestDocumentBlock {
+    Source = new BetaFileDocumentSource { FileID = meta.ID },
+}
+```
+
+Union `DocumentBlockParamSource` không phải beta không có biến thể file-ID — các tham chiếu file cần dùng `client.Beta.Messages.Create()`.
+
+---
+

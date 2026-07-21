@@ -546,3 +546,556 @@ const response = await client.beta.messages.create({
 // Find the file_id in response.content, then:
 // await client.beta.files.download(fileId)
 ```
+
+---
+
+## Bản dịch tiếng Việt
+
+# Tool Use — TypeScript
+
+Để xem tổng quan khái niệm (định nghĩa tool, tool choice, các mẹo sử dụng), xem [shared/tool-use-concepts.md](../../shared/tool-use-concepts.md).
+
+## Tool Runner (Khuyến nghị)
+
+**Beta:** Tool runner hiện đang ở giai đoạn beta trong TypeScript SDK.
+
+Dùng `betaZodTool` với Zod schema để định nghĩa tool kèm một hàm `run`, sau đó truyền chúng vào `client.beta.messages.toolRunner()`:
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+
+const client = new Anthropic();
+
+const getWeather = betaZodTool({
+  name: "get_weather",
+  description: "Get current weather for a location",
+  inputSchema: z.object({
+    location: z.string().describe("City and state, e.g., San Francisco, CA"),
+    unit: z.enum(["celsius", "fahrenheit"]).optional(),
+  }),
+  run: async (input) => {
+    // Triển khai của bạn ở đây
+    return `72°F and sunny in ${input.location}`;
+  },
+});
+
+// Tool runner tự xử lý vòng lặp agentic và trả về message cuối cùng
+const finalMessage = await client.beta.messages.toolRunner({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  tools: [getWeather],
+  messages: [{ role: "user", content: "What's the weather in Paris?" }],
+});
+
+console.log(finalMessage.content);
+```
+
+**Lợi ích chính của tool runner:**
+
+- Không cần vòng lặp thủ công — SDK tự xử lý việc gọi tool và đưa kết quả trở lại
+- Type-safe cho input của tool nhờ Zod schema
+- Tool schema được tự động sinh ra từ định nghĩa Zod
+- Việc lặp sẽ tự động dừng khi Claude không còn gọi tool nào nữa
+
+---
+
+## Vòng lặp Agentic thủ công
+
+Dùng cách này khi bạn cần kiểm soát chi tiết (custom logging, thực thi tool có điều kiện, streaming từng lần lặp riêng lẻ, phê duyệt có con người tham gia — human-in-the-loop):
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic();
+const tools: Anthropic.Tool[] = [...]; // Định nghĩa tool của bạn
+let messages: Anthropic.MessageParam[] = [{ role: "user", content: userInput }];
+
+while (true) {
+  const response = await client.messages.create({
+    model: "claude-opus-4-8",
+    max_tokens: 16000,
+    tools: tools,
+    messages: messages,
+  });
+
+  if (response.stop_reason === "end_turn") break;
+
+  // Server-side tool đã đạt giới hạn số lần lặp; nối thêm lượt assistant và gửi lại để tiếp tục
+  if (response.stop_reason === "pause_turn") {
+    messages.push({ role: "assistant", content: response.content });
+    continue;
+  }
+
+  const toolUseBlocks = response.content.filter(
+    (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
+  );
+
+  messages.push({ role: "assistant", content: response.content });
+
+  const toolResults: Anthropic.ToolResultBlockParam[] = [];
+  for (const tool of toolUseBlocks) {
+    const result = await executeTool(tool.name, tool.input);
+    toolResults.push({
+      type: "tool_result",
+      tool_use_id: tool.id,
+      content: result,
+    });
+  }
+
+  messages.push({ role: "user", content: toolResults });
+}
+```
+
+### Streaming trong vòng lặp thủ công
+
+Dùng `client.messages.stream()` + `finalMessage()` thay vì `.create()` khi bạn cần streaming bên trong một vòng lặp thủ công. Các text delta được stream ở mỗi lần lặp; `finalMessage()` thu thập toàn bộ `Message` hoàn chỉnh để bạn có thể kiểm tra `stop_reason` và trích xuất các tool-use block:
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic();
+const tools: Anthropic.Tool[] = [...];
+let messages: Anthropic.MessageParam[] = [{ role: "user", content: userInput }];
+
+while (true) {
+  const stream = client.messages.stream({
+    model: "claude-opus-4-8",
+    max_tokens: 64000,
+    tools,
+    messages,
+  });
+
+  // Stream các text delta ở mỗi lần lặp
+  stream.on("text", (delta) => {
+    process.stdout.write(delta);
+  });
+
+  // finalMessage() sẽ resolve với Message hoàn chỉnh — không cần phải tự
+  // wiring thủ công các event .on("message") / .on("error") / .on("abort")
+  const message = await stream.finalMessage();
+
+  if (message.stop_reason === "end_turn") break;
+
+  // Server-side tool đã đạt giới hạn số lần lặp; nối thêm lượt assistant và gửi lại để tiếp tục
+  if (message.stop_reason === "pause_turn") {
+    messages.push({ role: "assistant", content: message.content });
+    continue;
+  }
+
+  const toolUseBlocks = message.content.filter(
+    (b): b is Anthropic.ToolUseBlock => b.type === "tool_use",
+  );
+
+  messages.push({ role: "assistant", content: message.content });
+
+  const toolResults: Anthropic.ToolResultBlockParam[] = [];
+  for (const tool of toolUseBlocks) {
+    const result = await executeTool(tool.name, tool.input);
+    toolResults.push({
+      type: "tool_result",
+      tool_use_id: tool.id,
+      content: result,
+    });
+  }
+
+  messages.push({ role: "user", content: toolResults });
+}
+```
+
+> **Quan trọng:** Không bọc các event `.on()` trong `new Promise()` để thu thập message cuối cùng — hãy dùng `stream.finalMessage()` thay thế. SDK đã tự xử lý mọi trạng thái lỗi/hủy/hoàn tất ở bên trong.
+
+> **Xử lý lỗi trong vòng lặp:** Dùng các exception có kiểu (typed) của SDK (ví dụ `Anthropic.RateLimitError`, `Anthropic.APIError`) — xem [Error Handling](./README.md#error-handling) để có ví dụ. Không kiểm tra lỗi bằng cách so khớp chuỗi thông báo lỗi.
+
+> **Kiểu dữ liệu của SDK:** Dùng `Anthropic.MessageParam`, `Anthropic.Tool`, `Anthropic.ToolUseBlock`, `Anthropic.ToolResultBlockParam`, `Anthropic.Message`, v.v. cho mọi cấu trúc dữ liệu liên quan đến API. Không tự định nghĩa lại các interface tương đương.
+
+---
+
+## Xử lý kết quả Tool
+
+```typescript
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  tools: tools,
+  messages: [{ role: "user", content: "What's the weather in Paris?" }],
+});
+
+for (const block of response.content) {
+  if (block.type === "tool_use") {
+    const result = await executeTool(block.name, block.input);
+
+    const followup = await client.messages.create({
+      model: "claude-opus-4-8",
+      max_tokens: 16000,
+      tools: tools,
+      messages: [
+        { role: "user", content: "What's the weather in Paris?" },
+        { role: "assistant", content: response.content },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: block.id, content: result },
+          ],
+        },
+      ],
+    });
+  }
+}
+```
+
+---
+
+## Tool Choice
+
+```typescript
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  tools: tools,
+  tool_choice: { type: "tool", name: "get_weather" },
+  messages: [{ role: "user", content: "What's the weather in Paris?" }],
+});
+```
+
+---
+
+## Các Tool do Anthropic định nghĩa
+
+Các literal `type` có hậu tố phiên bản; `name` được cố định theo từng interface. Web search và code execution được thực thi phía server; bash và text editor được thực thi phía client (bạn tự xử lý `tool_use` cục bộ — xem `shared/tool-use-concepts.md`). Hãy truyền các object literal thuần túy — kiểu `ToolUnion` được thỏa mãn theo kiểu cấu trúc (structurally). **Cặp `name`/`type` phải khớp đúng với interface**: việc trộn `str_replace_based_edit_tool` (tên của 20250728) với `text_editor_20250124` (vốn yêu cầu `str_replace_editor`) sẽ gây lỗi TS2322.
+
+**Không gán kiểu chú thích là `Tool[]`** — `Tool` chỉ là biến thể custom-tool. Hãy để structural typing tự suy luận từ tham số `tools`, hoặc chú thích kiểu là `Anthropic.Messages.ToolUnion[]` nếu bắt buộc phải làm vậy:
+
+```typescript
+// ✓ để việc suy luận kiểu tự hoạt động — không cần chú thích
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  tools: [
+    { type: "text_editor_20250728", name: "str_replace_based_edit_tool" },
+    { type: "bash_20250124", name: "bash" },
+    { type: "web_search_20260209", name: "web_search" },
+    { type: "code_execution_20260120", name: "code_execution" },
+  ],
+  messages: [{ role: "user", content: "..." }],
+});
+
+// ✗ đoạn này sẽ gây lỗi TS2352 — Tool chỉ là biến thể tool CUSTOM
+// const tools: Anthropic.Tool[] = [{ type: "text_editor_20250728", ... }]
+```
+
+| Interface | `name` | `type` |
+|---|---|---|
+| `ToolTextEditor20250124` | `str_replace_editor` | `text_editor_20250124` |
+| `ToolTextEditor20250429` | `str_replace_based_edit_tool` | `text_editor_20250429` |
+| `ToolTextEditor20250728` | `str_replace_based_edit_tool` | `text_editor_20250728` |
+| `ToolBash20250124` | `bash` | `bash_20250124` |
+| `WebSearchTool20260209` | `web_search` | `web_search_20260209` |
+| `WebFetchTool20260209` | `web_fetch` | `web_fetch_20260209` |
+| `CodeExecutionTool20260120` | `code_execution` | `code_execution_20260120` |
+
+**Không trộn lẫn kiểu beta và non-beta**: nếu bạn gọi `client.beta.messages.create()`, `content` trong response sẽ là `BetaContentBlock[]` — bạn không thể truyền giá trị đó cho một `ContentBlockParam[]` non-beta mà không thu hẹp kiểu (narrowing) từng phần tử.
+
+---
+
+
+## Code Execution
+
+### Cách dùng cơ bản
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic();
+
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content:
+        "Calculate the mean and standard deviation of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]",
+    },
+  ],
+  tools: [{ type: "code_execution_20260120", name: "code_execution" }],
+});
+```
+
+### Đọc file cục bộ (lưu ý về ESM)
+
+`__dirname` không tồn tại trong ES modules. Với đường dẫn tương đối theo vị trí script, hãy dùng `import.meta.url`:
+
+```typescript
+import { readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const pdfBytes = readFileSync(join(__dirname, "sample.pdf"));
+```
+
+Hoặc dùng đường dẫn tương đối theo CWD nếu script chạy từ một thư mục đã biết trước: `readFileSync("./sample.pdf")`.
+
+### Upload File để phân tích
+
+```typescript
+import Anthropic, { toFile } from "@anthropic-ai/sdk";
+import { createReadStream } from "fs";
+
+const client = new Anthropic();
+
+// 1. Upload một file
+const uploaded = await client.beta.files.upload({
+  file: await toFile(createReadStream("sales_data.csv"), undefined, {
+    type: "text/csv",
+  }),
+  betas: ["files-api-2025-04-14"],
+});
+
+// 2. Truyền vào code execution
+// Code execution đã GA (chính thức phát hành); Files API vẫn đang beta (truyền qua RequestOptions)
+const response = await client.messages.create(
+  {
+    model: "claude-opus-4-8",
+    max_tokens: 16000,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "Analyze this sales data. Show trends and create a visualization.",
+          },
+          { type: "container_upload", file_id: uploaded.id },
+        ],
+      },
+    ],
+    tools: [{ type: "code_execution_20260120", name: "code_execution" }],
+  },
+  { headers: { "anthropic-beta": "files-api-2025-04-14" } },
+);
+```
+
+### Lấy về các file đã sinh ra
+
+```typescript
+import path from "path";
+import fs from "fs";
+
+const OUTPUT_DIR = "./claude_outputs";
+await fs.promises.mkdir(OUTPUT_DIR, { recursive: true });
+
+for (const block of response.content) {
+  if (block.type === "bash_code_execution_tool_result") {
+    const result = block.content;
+    if (result.type === "bash_code_execution_result" && result.content) {
+      for (const fileRef of result.content) {
+        if (fileRef.type === "bash_code_execution_output") {
+          const metadata = await client.beta.files.retrieveMetadata(
+            fileRef.file_id,
+          );
+          const downloadResponse = await client.beta.files.download(fileRef.file_id);
+          const fileBytes = Buffer.from(await downloadResponse.arrayBuffer());
+          const safeName = path.basename(metadata.filename);
+          if (!safeName || safeName === "." || safeName === "..") {
+            console.warn(`Skipping invalid filename: ${metadata.filename}`);
+            continue;
+          }
+          const outputPath = path.join(OUTPUT_DIR, safeName);
+          await fs.promises.writeFile(outputPath, fileBytes);
+          console.log(`Saved: ${outputPath}`);
+        }
+      }
+    }
+  }
+}
+```
+
+### Tái sử dụng Container
+
+```typescript
+// Request đầu tiên: thiết lập môi trường
+const response1 = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content: "Install tabulate and create data.json with sample user data",
+    },
+  ],
+  tools: [{ type: "code_execution_20260120", name: "code_execution" }],
+});
+
+// Tái sử dụng container
+// container có thể là null — chỉ được đặt giá trị khi dùng code execution phía server
+const containerId = response1.container!.id;
+
+const response2 = await client.messages.create({
+  container: containerId,
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content: "Read data.json and display as a formatted table",
+    },
+  ],
+  tools: [{ type: "code_execution_20260120", name: "code_execution" }],
+});
+```
+
+---
+
+## Memory Tool
+
+### Cách dùng cơ bản
+
+```typescript
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content: "Remember that my preferred language is TypeScript.",
+    },
+  ],
+  tools: [{ type: "memory_20250818", name: "memory" }],
+});
+```
+
+### SDK Memory Helper
+
+Dùng `betaMemoryTool` với một implementation của `MemoryToolHandlers`:
+
+```typescript
+import {
+  betaMemoryTool,
+  type MemoryToolHandlers,
+} from "@anthropic-ai/sdk/helpers/beta/memory";
+
+const handlers: MemoryToolHandlers = {
+  async view(command) { ... },
+  async create(command) { ... },
+  async str_replace(command) { ... },
+  async insert(command) { ... },
+  async delete(command) { ... },
+  async rename(command) { ... },
+};
+
+const memory = betaMemoryTool(handlers);
+
+const runner = client.beta.messages.toolRunner({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  tools: [memory],
+  messages: [{ role: "user", content: "Remember my preferences" }],
+});
+
+for await (const message of runner) {
+  console.log(message);
+}
+```
+
+Để xem các ví dụ triển khai đầy đủ, hãy dùng WebFetch:
+
+- `https://github.com/anthropics/anthropic-sdk-typescript/blob/main/examples/tools-helpers-memory.ts`
+
+---
+
+## Structured Outputs (Đầu ra có cấu trúc)
+
+### JSON Outputs (Zod — Khuyến nghị)
+
+```typescript
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+
+const ContactInfoSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  plan: z.string(),
+  interests: z.array(z.string()),
+  demo_requested: z.boolean(),
+});
+
+const client = new Anthropic();
+
+const response = await client.messages.parse({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content:
+        "Extract: Jane Doe (jane@co.com) wants Enterprise, interested in API and SDKs, wants a demo.",
+    },
+  ],
+  output_config: {
+    format: zodOutputFormat(ContactInfoSchema),
+  },
+});
+
+// parsed_output là null nếu việc parse thất bại — hãy assert hoặc kiểm tra (guard)
+console.log(response.parsed_output!.name); // "Jane Doe"
+```
+
+### Strict Tool Use
+
+```typescript
+const response = await client.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  messages: [
+    {
+      role: "user",
+      content: "Book a flight to Tokyo for 2 passengers on March 15",
+    },
+  ],
+  tools: [
+    {
+      name: "book_flight",
+      description: "Book a flight to a destination",
+      strict: true,
+      input_schema: {
+        type: "object",
+        properties: {
+          destination: { type: "string" },
+          date: { type: "string", format: "date" },
+          passengers: {
+            type: "integer",
+            enum: [1, 2, 3, 4, 5, 6, 7, 8],
+          },
+        },
+        required: ["destination", "date", "passengers"],
+        additionalProperties: false,
+      },
+    },
+  ],
+});
+```
+
+---
+
+## Agent Skills
+
+Kích hoạt một skill do Anthropic quản lý (ví dụ `pptx`) thông qua `container.skills` kết hợp với tool `code_execution` trên đường dẫn beta. Cả hai beta header đều bắt buộc. Đầu ra sẽ xuất hiện dưới dạng file trong content của response — tải về theo file ID thông qua Files API.
+
+```typescript
+const response = await client.beta.messages.create({
+  model: "claude-opus-4-8",
+  max_tokens: 16000,
+  container: {
+    skills: [{ type: "anthropic", skill_id: "pptx", version: "latest" }],
+  },
+  tools: [{ type: "code_execution_20260521", name: "code_execution" }],
+  betas: ["code-execution-2025-08-25", "skills-2025-10-02"],
+  messages: [{ role: "user", content: "Create a 3-slide deck about X." }],
+});
+// Tìm file_id trong response.content, sau đó:
+// await client.beta.files.download(fileId)
+```
